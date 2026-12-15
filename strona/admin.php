@@ -119,7 +119,21 @@ function sa_diff($html, $zm) {
 function sa_note($backup, $info) { if ($backup) @file_put_contents(__DIR__ . '/kopie/' . substr($backup, 0, -5) . '.json', json_encode($info, JSON_UNESCAPED_UNICODE)); }
 function sa_info($bn) { $f = __DIR__ . '/kopie/' . substr($bn, 0, -5) . '.json'; $j = is_file($f) ? json_decode((string)file_get_contents($f), true) : null; return is_array($j) ? $j : array(); }
 function sa_kiedy($bn) { return preg_match('/__(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)/', $bn, $m) ? $m[3] . '.' . $m[2] . '.' . $m[1] . ' ' . $m[4] . ':' . $m[5] : ''; }
-function sa_write($path, $html) { $tmp = $path . '.tmp' . mt_rand(); if (@file_put_contents($tmp, $html) === false) return false; return @rename($tmp, $path); }
+// Zapis pliku strony: najpierw bezpiecznie przez plik tymczasowy, a gdy folder nie pozwala go utworzyć – bezpośrednio do pliku.
+function sa_write($path, $html) {
+    $tmp = $path . '.tmp' . mt_rand();
+    if (@file_put_contents($tmp, $html) !== false) { if (@rename($tmp, $path)) return true; @unlink($tmp); }
+    return @file_put_contents($path, $html) !== false;
+}
+// Dlaczego zapis się nie udał – po ludzku, do komunikatu w panelu.
+function sa_write_why($path) {
+    $d = dirname($path); $why = array();
+    if (!is_writable($path)) $why[] = 'plik ' . sa_rel($path) . ' jest tylko do odczytu (uprawnienia ' . substr(sprintf('%o', @fileperms($path)), -3) . ')';
+    if (!is_writable($d)) $why[] = 'folder strony jest tylko do odczytu (uprawnienia ' . substr(sprintf('%o', @fileperms($d)), -3) . ')';
+    $free = @disk_free_space($d); if ($free !== false && $free < 5 * 1024 * 1024) $why[] = 'na hostingu kończy się miejsce (wolne ' . round($free / 1048576, 1) . ' MB)';
+    $e = error_get_last(); if (!$why && $e && !empty($e['message'])) $why[] = 'serwer zwrócił: ' . $e['message'];
+    return $why ? implode('; ', $why) : 'serwer nie podał przyczyny';
+}
 
 // ---------- podłączenia: ustawienia.js + kody weryfikacyjne ----------
 $INTEG = array(
@@ -206,7 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (sa_title($h2) !== sa_title($h)) $diff[] = array('Tytuł w Google: ' . sa_title($h), 'Tytuł w Google: ' . sa_title($h2));
         if (sa_desc($h2) !== sa_desc($h)) $diff[] = array('Opis w Google: ' . sa_desc($h), 'Opis w Google: ' . sa_desc($h2));
         sa_note(sa_backup($path), array('typ' => 'zapis', 'zm' => $diff, 'ip' => isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : ''));
-        if (!sa_write($path, $h2)) $fail('Nie udało się zapisać pliku (brak uprawnień?).');
+        if (!sa_write($path, $h2)) $fail('Nie udało się zapisać strony: ' . sa_write_why($path) . '.');
         logi(null, 'strona', 'Edycja ' . sa_rel($path) . ' (' . $c . ' zmian)');
         sa_gh_put(sa_rel($path), $h2, 'edycja tekstów ' . sa_rel($path));
         echo json_encode(array('ok' => true, 'zmiany' => $c)); exit;
