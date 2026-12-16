@@ -271,7 +271,7 @@ function fvCard(r) {
     var f = fv[i], st = f.status;
     h += '<div class="um-fv' + (st === 'do_zatwierdzenia' ? ' do' : '') + '"><div class="um-fv-h"><b>' + esc(FVR[f.rodzaj] || f.rodzaj) + (f.numer ? ' ' + esc(f.numer) : '') + '</b><span class="pill um-st-' + FVC[st] + '">' + esc(FVS[st] || st) + '</span></div>';
     if (st === 'do_zatwierdzenia' || st === 'w_toku') {
-      h += '<div class="um-fv-doc"><div class="um-fv-logo">ELOK<span>.</span><em>CARBONMILEDESIGN SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ – marka ELOK Agency</em></div>' +
+      h += '<div class="um-fv-doc"><div class="um-fv-logo">ELOK<span>.</span></div>' +
         '<div class="kv"><span>Nabywca</span><b>' + esc((r.klient || {}).nazwa || '—') + '</b></div>' +
         '<div class="kv"><span>Pozycja</span><b style="text-align:right;max-width:70%">' + esc(f.nazwa) + '</b></div>' +
         '<div class="kv"><span>Netto</span><b class="num">' + zl(f.netto) + '</b></div><div class="kv"><span>VAT ' + esc(f.vat) + '%</span><b class="num">' + zl(f.brutto - f.netto) + '</b></div>' +
