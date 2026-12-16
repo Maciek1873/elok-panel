@@ -195,7 +195,7 @@ function fv_mail_domyslny($f) {
 function fv_wyslij($id, $to = '', $temat = '', $tresc = '') {
     $f = fv_row($id);
     if (!in_array($f['status'], array('wystawiona', 'wyslana'), true)) throw new Exception('Najpierw wystaw dokument w wFirma.');
-    if ($f['pdf_plik'] === '' || !is_file(um_dir() . '/' . $f['pdf_plik'])) fv_pdf_zapisz($f['id']);
+    fv_pdf_zapisz($f['id']);   // zawsze świeży PDF z wFirma (z aktualnym logo)
     $f = fv_row($id);
     list($dt, $dtr) = fv_mail_domyslny($f);
     $to = trim($to) !== '' ? trim($to) : $f['email'];
@@ -258,7 +258,7 @@ function fv_logo_pixels($w, $h) {
     $lg = @imagecreatefrompng($src); if (!$lg) return null;
     $lw = imagesx($lg); $lh = imagesy($lg);
     $c = imagecreatetruecolor($w, $h); imagefill($c, 0, 0, imagecolorallocate($c, 255, 255, 255));
-    $k = min($w / $lw, $h / $lh); $nw = (int)round($lw * $k); $nh = (int)round($lh * $k);
+    $k = min($w * 0.7 / $lw, $h * 0.8 / $lh); /* trochę mniejsze niż pole na logo */ $nw = (int)round($lw * $k); $nh = (int)round($lh * $k);
     imagecopyresampled($c, $lg, 0, (int)(($h - $nh) / 2), 0, 0, $nw, $nh, $lw, $lh);
     $raw = '';
     for ($y = 0; $y < $h; $y++) for ($x = 0; $x < $w; $x++) { $p = imagecolorat($c, $x, $y); $raw .= chr(($p >> 16) & 255) . chr(($p >> 8) & 255) . chr($p & 255); }
@@ -282,7 +282,9 @@ function fv_relogo($pdf) {
             if (!preg_match('/\n' . $em[1] . '\s+' . $em[2] . '\s+obj\s*(<<.*?>>)\s*endobj/s', $pdf, $ed)) return $pdf;
             $key = fv_filekey($ed[1]); if (!$key) return $pdf;
         }
-        if (!preg_match_all('/\n(\d+)\s+(\d+)\s+obj\s*(<<[^>]*?\/Subtype\s*\/Image[^>]*?>>)\s*stream/s', $pdf, $all, PREG_SET_ORDER)) return $pdf;
+        // słownik obrazka może mieć zagnieżdżone << >> (np. /DecodeParms) – dopuszczamy jeden poziom
+        if (!preg_match_all('/\n(\d+)\s+(\d+)\s+obj\s*(<<(?:[^<>]|<<[^<>]*>>)*>>)\s*stream/s', $pdf, $all, PREG_SET_ORDER)) return $pdf;
+        $all = array_values(array_filter($all, function ($o) { return (bool)preg_match('#/Subtype\s*/Image#', $o[3]); }));
         $best = null; $area = 0;
         foreach ($all as $o) {
             if (strpos($o[3], '/DeviceRGB') === false || strpos($o[3], '/SMask') !== false) continue;
