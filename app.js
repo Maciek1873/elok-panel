@@ -172,9 +172,21 @@ window.go = function (v) {
   else if (v === 'www_kons') viewWwwKons();
   else if (v === 'www_podl') viewWwwPodl();
   else if (v === 'ustawienia') viewUstawienia();
-  else if (v === 'agent') { if (window.AG) window.AG.view(); else $('main').innerHTML = '<div class="empty">Agent Eli się nie załadował – odśwież stronę.</div>'; }
-  else if (v === 'umowy') { if (window.UM) window.UM.view(); else $('main').innerHTML = '<div class="empty">Moduł Umowy się nie załadował – odśwież stronę.</div>'; }
+  else if (v === 'agent') modView('AG', 'agent', 'Agent Eli się nie załadował – odśwież stronę.');
+  else if (v === 'umowy') modView('UM', 'umowy', 'Moduł Umowy się nie załadował – odśwież stronę.');
 };
+// moduły z osobnych plików (umowy.js, agent.js) ładują się po app.js – po odświeżeniu strony czekamy chwilę, aż będą gotowe
+function modView(g, v, msg) {
+  if (window[g]) { window[g].view(); return; }
+  $('main').innerHTML = '<div class="empty">Ładowanie…</div>';
+  var n = 0;
+  (function wait() {
+    if (VIEW !== v) return;
+    if (window[g]) window[g].view();
+    else if (++n < 80) setTimeout(wait, 100);
+    else $('main').innerHTML = '<div class="empty">' + msg + '</div>';
+  })();
+}
 function loadBranze(cb) { api('branze', {}, function (r) { BR = r.rows; if (cb) cb(); }); }
 function brOptions(sel, withAll) {
   var h = withAll ? '<option value="0">Wszystkie branże</option>' : '';

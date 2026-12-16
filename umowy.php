@@ -676,6 +676,7 @@ function um_kopia_run($kid) {
 // cron: ponowienie nieudanych kopii + kopia tygodniowa
 function um_cron() {
     $out = array();
+    try { require_once __DIR__ . '/faktury.php'; $n = fv_sync(); if ($n) $out[] = 'proformy do zatwierdzenia: ' . $n; } catch (Exception $e) { $out[] = 'faktury: ' . $e->getMessage(); }
     foreach (all("SELECT id FROM um_kopie WHERE (drive_id='' AND drive_proby<20) OR mail_at IS NULL ORDER BY id LIMIT 10") as $r) um_kopia_run($r['id']);
     // przypomnienie o linkach, które wygasły
     foreach (all("SELECT id, numer FROM um_umowy WHERE status='wyslana' AND token_exp < NOW() AND token_exp > NOW() - INTERVAL 1 DAY") as $r) {

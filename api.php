@@ -63,8 +63,8 @@ try {
         ag_api($a);
     }
     if (strpos($a, 'um_') === 0) {
-        require_once __DIR__ . '/umowy.php'; require_once __DIR__ . '/umowy_api.php';
-        um_migrate_if();
+        require_once __DIR__ . '/umowy.php'; require_once __DIR__ . '/umowy_api.php'; require_once __DIR__ . '/faktury.php';
+        um_migrate_if(); fv_migrate_if();
         um_api($a);
     }
 

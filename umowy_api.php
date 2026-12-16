@@ -39,6 +39,7 @@ function um_full($id) {
         'akc' => all('SELECT wersja,strona,imie,nazwisko,funkcja,firma,email,ip,sha,created_at,podpis_png,podpis_ip,podpis_at FROM um_akceptacje WHERE umowa_id=? ORDER BY id', array((int)$id)),
         'link_aktywny' => $u['status'] === 'wyslana' && $u['token_exp'] && strtotime($u['token_exp']) >= time(),
         'pdf_final' => $u['pdf_plik'] !== '' ? 1 : 0,
+        'faktury' => fv_lista($id), 'fv_plan' => $u['typ'] === 'wdrozenie' ? fv_plan($u) : null, 'fv_ready' => fv_ready(),
     );
     return $out;
 }
@@ -57,15 +58,19 @@ function um_api($a) {
         if (gs('q') !== '') { $s = '%' . gs('q') . '%'; $w[] = '(u.numer LIKE ? OR k.nazwa LIKE ? OR k.nip LIKE ? OR u.szablon_nazwa LIKE ?)'; array_push($p, $s, $s, $s, $s); }
         $rows = all('SELECT u.id,u.numer,u.szablon_nazwa,u.typ,u.status,u.data_umowy,u.wyslana_at,u.zawarta_at,u.otwarta_at,u.token_exp,u.metoda,u.wydruk_at,u.pola,u.updated_at,u.created_at,u.powiazana_id,
             k.nazwa klient, k.id klient_id FROM um_umowy u LEFT JOIN um_klienci k ON k.id=u.klient_id WHERE ' . implode(' AND ', $w) . ' ORDER BY u.updated_at DESC, u.id DESC LIMIT 500', $p);
+        try { fv_sync(); } catch (Exception $e) { error_log('ELOK faktury: ' . $e->getMessage()); }
+        $fvDo = all("SELECT f.id, f.rodzaj, f.brutto, u.id umowa_id, u.numer, k.nazwa klient FROM um_faktury f JOIN um_umowy u ON u.id=f.umowa_id LEFT JOIN um_klienci k ON k.id=u.klient_id WHERE f.status='do_zatwierdzenia' ORDER BY f.id");
         $c = array();
         foreach (all('SELECT status, COUNT(*) n FROM um_umowy GROUP BY status') as $r) $c[$r['status']] = (int)$r['n'];
         $abo = 0.0; $abo_n = 0;
         foreach (all("SELECT pola FROM um_umowy WHERE status='zawarta'") as $r) { $pp = json_decode((string)$r['pola'], true); if (is_array($pp) && isset($pp['abonament'])) { $abo += um_num($pp['abonament']); $abo_n++; } }
         out(array('rows' => array_map('um_list_row', $rows), 'counts' => $c, 'abonamenty' => $abo, 'abonamenty_n' => $abo_n,
+            'fv_do' => $fvDo,
             'do_druku' => (int)val("SELECT COUNT(*) FROM um_umowy WHERE status='zawarta' AND wydruk_at IS NULL"),
             'ustawienia_ok' => trim(setting('um_f_nip')) !== '' && trim(setting('um_f_email')) !== '' && trim(setting('um_f_r_imie')) !== ''));
 
     case 'um_get':
+        try { fv_sync(); } catch (Exception $e) { error_log('ELOK faktury: ' . $e->getMessage()); }
         out(um_full((int)g('id')));
 
     case 'um_nowa':
@@ -274,6 +279,9 @@ function um_api($a) {
             'um_link_dni', 'um_nadawca_email', 'um_nadawca_nazwa', 'um_archiwum_email', 'um_gd_client_id', 'um_gd_konto');
         $o = array(); foreach ($keys as $k) $o[$k] = setting($k);
         $o['um_gd_secret_set'] = setting('um_gd_secret') !== '';
+        foreach (array('um_wf_company', 'um_wf_konto', 'um_wf_logo') as $k) $o[$k] = setting($k);
+        foreach (array('um_wf_access', 'um_wf_secret', 'um_wf_app') as $k) $o[$k . '_set'] = setting($k) !== '';
+        $o['wf_ok'] = fv_ready();
         $o['podpis_png'] = setting('um_f_podpis_png');
         $o['gd_ok'] = um_gd_ready(); $o['gd_redirect'] = um_gd_redirect();
         $o['nadawca_domyslny'] = setting('nadawca_email');
@@ -289,6 +297,10 @@ function um_api($a) {
         foreach ($keys as $k => $max) setting_set($k, gs($k, $max));
         setting_set('um_link_dni', (string)max(1, min(60, (int)g('um_link_dni') ?: 7)));
         if (gs('um_gd_secret') !== '') setting_set('um_gd_secret', gs('um_gd_secret', 255));
+        foreach (array('um_wf_access', 'um_wf_secret', 'um_wf_app') as $k) if (gs($k) !== '') setting_set($k, gs($k, 255));
+        if (g('um_wf_company', null) !== null) setting_set('um_wf_company', preg_replace('/\D/', '', gs('um_wf_company')));
+        if (g('um_wf_konto', null) !== null) setting_set('um_wf_konto', preg_replace('/\D/', '', gs('um_wf_konto')));
+        if (g('um_wf_logo', null) !== null) setting_set('um_wf_logo', g('um_wf_logo') ? '1' : '0');
         if (g('podpis_png', null) !== null) {
             $pp = (string)g('podpis_png');
             if ($pp !== '' && !um_png_ok($pp)) fail('Podpis ELOK nie zapisał się poprawnie – narysuj go jeszcze raz.');
@@ -314,6 +326,55 @@ function um_api($a) {
         $z = um_backup_zip();
         if (!$z) fail('Na serwerze brakuje modułu ZIP (ZipArchive).');
         out(array('nazwa' => $z[1]));
+
+    // ---------- FAKTURY (wFirma) ----------
+    case 'um_fv_lista':
+        fv_sync();
+        out(array('rows' => fv_lista(), 'ready' => fv_ready()));
+
+    case 'um_fv_zatwierdz': // wystawia w wFirma i (domyślnie) wysyła PDF klientowi
+        $f = fv_wystaw((int)g('id'), (int)g('wyslij', 0) === 1);
+        out(array('f' => $f, 'r' => um_full($f['umowa_id'])));
+
+    case 'um_fv_wyslij':
+        $f = fv_row((int)g('id')); if (!$f) fail('Nie ma takiej faktury.');
+        fv_wyslij($f['id'], gs('to', 190), gs('temat', 255), mb_substr((string)g('tresc'), 0, 8000));
+        out(array('r' => um_full($f['umowa_id'])));
+
+    case 'um_fv_mail': // domyślna wiadomość do okienka „Wyślij”
+        $f = fv_row((int)g('id')); if (!$f) fail('Nie ma takiej faktury.');
+        list($t, $b) = fv_mail_domyslny($f);
+        out(array('to' => $f['email'], 'temat' => $t, 'tresc' => $b));
+
+    case 'um_fv_kwota': // poprawka przed zatwierdzeniem (kwota netto, nazwa pozycji, e-mail)
+        $f = fv_row((int)g('id')); if (!$f || $f['status'] !== 'do_zatwierdzenia') fail('Zmieniać można tylko fakturę przed zatwierdzeniem.');
+        $n = um_num(g('netto')); if ($n <= 0) fail('Podaj kwotę netto.');
+        $e = gs('email', 190); if (!filter_var($e, FILTER_VALIDATE_EMAIL)) fail('Błędny e-mail klienta.');
+        $nz = gs('nazwa', 255); if ($nz === '') fail('Podaj nazwę pozycji.');
+        q('UPDATE um_faktury SET netto=?, brutto=?, nazwa=?, email=?, termin_dni=?, updated_at=? WHERE id=?', array(round($n, 2), round($n * 1.23, 2), $nz, $e, max(1, (int)g('termin_dni', 7)), now(), $f['id']));
+        out(array('r' => um_full($f['umowa_id'])));
+
+    case 'um_fv_pomin':
+        $f = fv_row((int)g('id')); if (!$f || $f['status'] !== 'do_zatwierdzenia') fail('Pominąć można tylko fakturę przed zatwierdzeniem.');
+        q("UPDATE um_faktury SET status='pominieta', updated_at=? WHERE id=?", array(now(), $f['id']));
+        um_log($f['umowa_id'], 'fv_pominieta', ($f['rodzaj'] === 'proforma' ? 'Proforma' : 'Faktura zaliczkowa') . ' pominięta (bez wystawiania)');
+        out(array('r' => um_full($f['umowa_id'])));
+
+    case 'um_fv_przywroc':
+        $f = fv_row((int)g('id')); if (!$f || $f['status'] !== 'pominieta') fail('Ta faktura nie jest pominięta.');
+        q("UPDATE um_faktury SET status='do_zatwierdzenia', updated_at=? WHERE id=?", array(now(), $f['id']));
+        out(array('r' => um_full($f['umowa_id'])));
+
+    case 'um_fv_wplata': // zaliczka wpłynęła → faktura zaliczkowa do zatwierdzenia
+        $f = fv_row((int)g('id')); if (!$f) fail('Nie ma takiej faktury.');
+        fv_wplata($f['id'], gs('data', 10));
+        out(array('r' => um_full($f['umowa_id'])));
+
+    case 'um_fv_test': // sprawdzenie kluczy + lista kont bankowych w wFirma
+        $j = fv_call('company_accounts', 'find', array('company_accounts' => array('parameters' => array('limit' => 20))));
+        $k = array();
+        foreach ((array)(isset($j['company_accounts']) ? $j['company_accounts'] : array()) as $v) if (is_array($v) && isset($v['company_account']['id'])) { $a = $v['company_account']; $k[] = array('id' => $a['id'], 'nazwa' => trim((isset($a['name']) ? $a['name'] : '') . ' ' . (isset($a['account_number']) ? $a['account_number'] : (isset($a['number']) ? $a['number'] : '')))); }
+        out(array('konta' => $k));
 
     default:
         fail('Nieznana akcja');

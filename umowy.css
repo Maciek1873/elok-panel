@@ -68,3 +68,24 @@ code{background:#F3F0E8;border-radius:5px;padding:1px 5px;font-size:12px}
 .um-sigbox{position:relative;height:170px;margin-top:10px;border:2px dashed #D9D2C2;border-radius:14px;background:#fff}
 .um-sigbox canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:14px}
 .um-sigln{position:absolute;left:8%;right:8%;bottom:30%;border-top:1px solid #CFC8B8;pointer-events:none}
+/* faktury (wFirma) */
+.um-fvbar{margin-bottom:14px;border-color:#EBD9B0;background:#FFFBF2}
+.um-fvbar-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--gold-d);margin-bottom:6px}
+.um-fvbar-h b{color:var(--ink)}
+.um-fvrow{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #EFE8D8}
+.um-fvrow>span:first-child{flex:1;min-width:0}
+.um-fvrow .num{font-weight:700;white-space:nowrap}
+.um-fv{border:1px solid #E7E4DC;border-radius:12px;padding:12px 14px;margin-top:10px}
+.um-fv.do{border-color:#E3B06B;background:#FFFDF8}
+.um-fv-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.um-fv-doc{background:#fff;border:1px solid #ECE8DF;border-radius:10px;padding:12px 14px}
+.um-fv-logo{font-family:Archivo,'Helvetica Neue',Arial,sans-serif;font-weight:900;font-size:22px;letter-spacing:-.03em;line-height:1;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #F0ECE4}
+.um-fv-logo span{color:#A8875A}
+.um-fv-logo small{font-family:inherit;font-weight:600;font-size:13px;letter-spacing:0}
+.um-fv-logo em{display:block;font-family:Inter,Arial,sans-serif;font-style:normal;font-weight:500;font-size:11px;letter-spacing:0;color:#77736b;margin-top:8px}
+.um-fv-sum{border-top:1px solid #F0ECE4;margin-top:4px;padding-top:6px}
+.um-fv-sum b{font-size:16px}
+.um-fv-err{margin-top:8px;padding:8px 10px;border-radius:8px;background:#FDF0EE;color:#A23B2A;font-size:13px}
+.um-fv-pdf{display:block;width:100%;height:520px;border:1px solid #ECE8DF;border-radius:10px;margin-top:10px;background:#fff}
+.um-fv-att{display:flex;align-items:center;gap:8px;margin-top:10px;padding:10px 12px;border:1px dashed #DCD8D0;border-radius:10px;font-size:13px}
+.um-fv-att .mut{margin-left:auto}

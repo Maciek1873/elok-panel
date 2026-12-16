@@ -19,6 +19,7 @@ var I = {
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   check: '<path d="M20 6 9 17l-5-5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', end: '<path d="M18.4 5.6a9 9 0 1 1-12.8 0M12 2v10"/>',
+  inv: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
   drive: '<path d="M8 3h8l6 10-4 7H6l-4-7z"/><path d="M8 3l6 10M16 3l-6 10M2 13h20"/>', mail: '<path d="M4 5h16v14H4z"/><path d="m4 7 8 6 8-6"/>'
 };
 var STA = { szkic: 'Szkic', wyslana: 'Czeka na podpis', zawarta: 'Zawarta', anulowana: 'Anulowana', rozwiazana: 'Rozwiązana' };
@@ -28,8 +29,12 @@ var LOGT = {
   link_nowy: 'Nowy link', otwarta: 'Klient otworzył', pdf_pobrany: 'Pobrano PDF', kod_wyslany: 'Kod wysłany', kod_bledny: 'Błędny kod',
   podpisana: 'Podpisana przez klienta', pdf: 'PDF z kartą', pdf_wyslany: 'PDF wysłany', cofnieta: 'Cofnięta do szkicu', anulowana: 'Anulowana',
   rozwiazana: 'Rozwiązana', kwalifikowany: 'Podpis kwalifikowany', kopia_mail: 'Kopia na maila', kopia_drive: 'Kopia na Google Drive',
-  wydruk: 'Wydruk', blad_maila: 'Błąd maila', blad_pdf: 'Błąd PDF', link_wygasl: 'Link wygasł'
+  wydruk: 'Wydruk', blad_maila: 'Błąd maila', blad_pdf: 'Błąd PDF', link_wygasl: 'Link wygasł',
+  fv_przygotowana: 'Faktura przygotowana', fv_wystawiona: 'Faktura w wFirma', fv_wyslana: 'Faktura wysłana', fv_wplata: 'Zaliczka wpłynęła', fv_pominieta: 'Faktura pominięta'
 };
+var FVR = { proforma: 'Proforma na zaliczkę', zaliczkowa: 'Faktura zaliczkowa' };
+var FVS = { do_zatwierdzenia: 'Do zatwierdzenia', w_toku: 'Wystawiam…', wystawiona: 'Wystawiona', wyslana: 'Wysłana do klienta', pominieta: 'Pominięta' };
+var FVC = { do_zatwierdzenia: 'wyslana', w_toku: 'wyslana', wystawiona: 'zawarta', wyslana: 'zawarta', pominieta: 'anulowana' };
 function pillU(st) { return '<span class="pill um-st-' + esc(st) + '">' + esc(STA[st] || st) + '</span>'; }
 
 var UM = { tab: 'umowy', st: '', q: '', rows: [], counts: {}, cur: null, timer: null, saving: false, sz: null, kl: null, back: null };
@@ -54,6 +59,11 @@ function umList() {
     var c = r.counts, h = '<div class="head"><div><h1>Umowy</h1><p>Umowy z klientami: szablony, podgląd, podpis online i PDF w jednym miejscu.</p></div>' +
       '<div class="row" style="gap:8px"><a class="btn dark" onclick="window.umNowa()">' + ico(I.plus) + ' Nowa umowa</a></div></div>' + tabs();
     if (!r.ustawienia_ok) h += '<div class="card pad um-warn">' + ico('<path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="10"/>', 18) + '<div><b>Uzupełnij dane firmy do umów</b><div class="mut">Bez NIP-u, e-maila do umów i reprezentanta nie wyślesz umowy do podpisu.</div></div><a class="btn sm" onclick="window.umTab(\'ustawienia\')">Ustawienia</a></div>';
+    if (r.fv_do && r.fv_do.length) {
+      h += '<div class="card pad um-fvbar"><div class="um-fvbar-h">' + ico(I.inv, 18) + '<b>Faktury do zatwierdzenia: ' + r.fv_do.length + '</b><span class="mut">Nic nie powstanie w wFirma ani nie pójdzie do klienta bez Twojego kliknięcia.</span></div>';
+      for (var f = 0; f < r.fv_do.length; f++) { var x = r.fv_do[f]; h += '<div class="um-fvrow"><span><b>' + esc(FVR[x.rodzaj] || x.rodzaj) + '</b> · ' + esc(x.klient || '—') + ' · <span class="mut">' + esc(x.numer) + '</span></span><span class="num">' + zl(x.brutto) + ' brutto</span><a class="btn sm dark" onclick="window.umOpen(' + x.umowa_id + ')">Sprawdź</a></div>'; }
+      h += '</div>';
+    }
     h += '<div class="grid g4" style="margin-bottom:14px">' +
       U.stat('Szkice', c.szkic || 0, 'w przygotowaniu') + U.stat('Czeka na podpis', c.wyslana || 0, 'wysłane do klienta') +
       U.stat('Zawarte', c.zawarta || 0, r.do_druku ? r.do_druku + ' do wydruku' : 'wszystkie wydrukowane') +
@@ -229,6 +239,7 @@ function umFrozen(r) {
     '<label class="row" style="gap:10px;margin-top:10px;cursor:pointer"><input type="checkbox" ' + (u.wydruk_at ? 'checked' : '') + ' onchange="window.umPrint(this.checked)"> Wydrukowana i w segregatorze' + (u.wydruk_at ? ' <span class="mut">(' + fd(u.wydruk_at) + ')</span>' : '') + '</label></div>';
   if (u.status === 'anulowana') s += '<div class="card pad um-info"><b>Anulowana ' + fd(u.anul_at) + '</b>' + (u.anul_powod ? '<div class="mut">' + esc(u.anul_powod) + '</div>' : '') + '</div>';
   if (u.status === 'rozwiazana') s += '<div class="card pad um-info"><b>Rozwiązana z dniem ' + fdd(u.rozw_data) + '</b><div class="mut">' + esc(u.rozw_powod) + '</div></div>';
+  s += fvCard(r);
   // akceptacje
   var ac = '';
   for (var i = 0; i < r.akc.length; i++) { var a = r.akc[i]; if (+a.wersja !== +u.wersja) continue;
@@ -245,6 +256,82 @@ function umFrozen(r) {
     : '<div class="um-a4 um-frozen">' + (r.html || '<p class="mut">Brak zamrożonej treści.</p>') + '</div>';
   return '<div class="um-ed"><div>' + s + '</div><div class="um-pv"><div class="um-pvbar"><span class="mut">' + (u.status === 'anulowana' ? 'Treść anulowanej umowy' : 'Treść zamrożona – nie da się jej edytować') + '</span></div>' + right + '</div></div>';
 }
+
+// ================= FAKTURY (wFirma) =================
+function fvCard(r) {
+  var u = r.u, fv = r.faktury || [];
+  if (u.typ !== 'wdrozenie' && !fv.length) return '';
+  if (u.status !== 'zawarta' && !fv.length) return r.fv_plan ? '<div class="card pad" style="margin-top:14px"><h2 class="h2">Faktury</h2><div class="mut">Po podpisaniu umowy panel sam przygotuje proformę na zaliczkę ' + zl(r.fv_plan.brutto) + ' brutto (' + r.fv_plan.proc + '% z ' + zl(r.fv_plan.netto * 100 / r.fv_plan.proc) + ' netto). Wystawi ją dopiero po Twoim zatwierdzeniu.</div></div>' : '';
+  var h = '<div class="card pad" style="margin-top:14px"><h2 class="h2">Faktury</h2>';
+  if (!r.fv_ready) h += '<div class="um-warn" style="margin-bottom:10px">' + ico('<path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="10"/>', 18) + '<div><b>wFirma niepodłączona</b><div class="mut">Wpisz klucze API w Ustawieniach, żeby zatwierdzać faktury.</div></div><a class="btn sm" onclick="window.umTab(\'ustawienia\')">Ustawienia</a></div>';
+  if (!fv.length) h += '<div class="mut">Brak faktur do tej umowy. Proforma pojawi się sama, gdy umowa ma wpisane wynagrodzenie i zaliczkę.</div>';
+  var maZal = {};
+  for (var i = 0; i < fv.length; i++) if (fv[i].rodzaj === 'zaliczkowa') maZal[fv[i].proforma_id] = 1;
+  for (i = fv.length - 1; i >= 0; i--) {
+    var f = fv[i], st = f.status;
+    h += '<div class="um-fv' + (st === 'do_zatwierdzenia' ? ' do' : '') + '"><div class="um-fv-h"><b>' + esc(FVR[f.rodzaj] || f.rodzaj) + (f.numer ? ' ' + esc(f.numer) : '') + '</b><span class="pill um-st-' + FVC[st] + '">' + esc(FVS[st] || st) + '</span></div>';
+    if (st === 'do_zatwierdzenia' || st === 'w_toku') {
+      h += '<div class="um-fv-doc"><div class="um-fv-logo">ELOK<span>.</span></div>' +
+        '<div class="kv"><span>Nabywca</span><b>' + esc((r.klient || {}).nazwa || '—') + '</b></div>' +
+        '<div class="kv"><span>Pozycja</span><b style="text-align:right;max-width:70%">' + esc(f.nazwa) + '</b></div>' +
+        '<div class="kv"><span>Netto</span><b class="num">' + zl(f.netto) + '</b></div><div class="kv"><span>VAT ' + esc(f.vat) + '%</span><b class="num">' + zl(f.brutto - f.netto) + '</b></div>' +
+        '<div class="kv um-fv-sum"><span>Do zapłaty</span><b class="num">' + zl(f.brutto) + '</b></div>' +
+        '<div class="kv"><span>' + (f.rodzaj === 'proforma' ? 'Termin płatności' : 'Zapłacono') + '</span><b>' + (f.rodzaj === 'proforma' ? f.termin_dni + ' dni od wystawienia' : fdd(f.zaplacona_at)) + '</b></div>' +
+        '<div class="kv"><span>E-mail klienta</span><b>' + esc(f.email || '—') + '</b></div></div>';
+      if (f.blad) h += '<div class="um-fv-err">' + esc(f.blad) + '</div>';
+      h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Wystaw w wFirma</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>';
+    } else if (st === 'pominieta') {
+      h += '<div class="mut">' + zl(f.brutto) + ' brutto · nie wystawiono</div><div class="row" style="margin-top:8px"><a class="btn sm" onclick="window.fvBack(' + f.id + ')">Przywróć</a></div>';
+    } else {
+      h += '<div class="kv"><span>Kwota</span><b class="num">' + zl(f.brutto) + ' brutto</b></div><div class="kv"><span>Wystawiona</span><b>' + fd(f.wystawiona_at) + '</b></div>' +
+        '<div class="kv"><span>Do klienta</span><b>' + (f.wyslana_at ? fd(f.wyslana_at) + ' · ' + esc(f.email) : 'jeszcze nie wysłana') + '</b></div>' + (f.zaplacona_at && f.rodzaj === 'proforma' ? '<div class="kv"><span>Zaliczka wpłynęła</span><b>' + fdd(f.zaplacona_at) + '</b></div>' : '');
+      if (f.blad) h += '<div class="um-fv-err">' + esc(f.blad) + '</div>';
+      if (!f.wyslana_at) h += '<iframe class="um-fv-pdf" src="faktura_plik.php?id=' + f.id + '#toolbar=0&view=FitH" title="Podgląd PDF"></iframe>';
+      h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn" href="faktura_plik.php?id=' + f.id + '" target="_blank" rel="noopener">' + ico(I.pdf) + ' Otwórz PDF</a>' +
+        '<a class="btn ' + (f.wyslana_at ? '' : 'dark') + '" onclick="window.fvSend(' + f.id + ',this)">' + ico(I.mail) + (f.wyslana_at ? ' Wyślij ponownie' : ' Wyślij do klienta') + '</a>' +
+        (f.rodzaj === 'proforma' && !maZal[f.id] ? '<a class="btn gold" onclick="window.fvPaid(' + f.id + ')">' + ico(I.check) + ' Zaliczka wpłynęła</a>' : '') + '</div>';
+    }
+    h += '</div>';
+  }
+  return h + '</div>';
+}
+function fvFind(id) { var l = UM.cur.faktury || []; for (var i = 0; i < l.length; i++) if (+l[i].id === +id) return l[i]; return null; }
+window.fvOk = function (id, btn) {
+  var f = fvFind(id);
+  window.ask('Wystawić ' + (f.rodzaj === 'proforma' ? 'proformę' : 'fakturę zaliczkową') + ' w wFirma?', 'Dokument na ' + zl(f.brutto) + ' brutto powstanie w wFirma. Do klienta jeszcze nic nie pójdzie – najpierw zobaczysz PDF, potem klikniesz „Wyślij do klienta”.' + (f.rodzaj === 'zaliczkowa' ? ' Faktura zaliczkowa trafi też do KSeF.' : ''), 'Wystaw w wFirma', function () {
+    busy(btn, true); api('um_fv_zatwierdz', { id: id }, function (r) { UM.cur = r.r; umRender(); toast((r.f.rodzaj === 'proforma' ? 'Proforma ' : 'Faktura ') + r.f.numer + ' wystawiona w wFirma'); }, function () { busy(btn, false); window.umOpen(UM.cur.u.id); });
+  });
+};
+window.fvEdit = function (id) {
+  var f = fvFind(id);
+  window.openModal('Popraw przed wystawieniem', '<label class="f">Nazwa pozycji</label><input id="fe-n" value="' + esc(f.nazwa) + '">' +
+    '<div class="g2f"><div><label class="f">Kwota netto (zł)</label><input id="fe-k" value="' + String((+f.netto).toFixed(2)).replace('.', ',') + '" oninput="window.fvBr()"></div><div><label class="f">Brutto (VAT 23%)</label><input id="fe-b" disabled value="' + zl(f.brutto) + '"></div></div>' +
+    (f.rodzaj === 'proforma' ? '<label class="f">Termin płatności (dni)</label><input id="fe-t" type="number" value="' + (+f.termin_dni || 7) + '">' : '') +
+    '<label class="f">E-mail klienta</label><input id="fe-e" type="email" value="' + esc(f.email) + '">',
+    '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvEditGo(' + id + ',this)">Zapisz</a>');
+};
+window.fvBr = function () { var n = parseFloat(String(val('fe-k')).replace(/\s/g, '').replace(',', '.')) || 0; $('fe-b').value = zl(Math.round(n * 123) / 100); };
+window.fvEditGo = function (id, btn) { busy(btn, true); api('um_fv_kwota', { id: id, nazwa: val('fe-n'), netto: val('fe-k'), termin_dni: val('fe-t') || 7, email: val('fe-e') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Zapisano'); }, function () { busy(btn, false); }); };
+window.fvSkip = function (id) { window.ask('Pominąć tę fakturę?', 'Nie powstanie w wFirma. Możesz ją później przywrócić.', 'Pomiń', function () { api('um_fv_pomin', { id: id }, function (r) { UM.cur = r.r; umRender(); }); }); };
+window.fvBack = function (id) { api('um_fv_przywroc', { id: id }, function (r) { UM.cur = r.r; umRender(); }); };
+window.fvSend = function (id, btn) {
+  busy(btn, true);
+  api('um_fv_mail', { id: id }, function (m) {
+    busy(btn, false); var f = fvFind(id);
+    window.openModal('Wyślij do klienta', '<label class="f">Do</label><input id="fm-to" type="email" value="' + esc(m.to) + '">' +
+      '<label class="f">Temat</label><input id="fm-t" value="' + esc(m.temat) + '">' +
+      '<label class="f">Wiadomość</label><textarea id="fm-b" rows="11">' + esc(m.tresc) + '</textarea>' +
+      '<div class="um-fv-att">' + ico(I.pdf) + ' <span>' + esc((f.rodzaj === 'proforma' ? 'Proforma ' : 'Faktura zaliczkowa ') + f.numer) + '.pdf</span><span class="mut">załączy się sam</span></div>',
+      '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvSendGo(' + id + ',this)">' + ico(I.send) + ' Wyślij</a>', true);
+  }, function () { busy(btn, false); });
+};
+window.fvSendGo = function (id, btn) { busy(btn, true); api('um_fv_wyslij', { id: id, to: val('fm-to'), temat: val('fm-t'), tresc: val('fm-b') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Wysłano do klienta'); }, function () { busy(btn, false); }); };
+window.fvPaid = function (id) {
+  var d = new Date(), t = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  window.openModal('Zaliczka wpłynęła', '<p class="mut" style="margin:10px 0">Panel przygotuje fakturę zaliczkową na tę samą kwotę. Zobaczysz ją przed wystawieniem.</p><label class="f">Data wpłaty</label><input id="fp-d" type="date" value="' + t + '">',
+    '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvPaidGo(' + id + ',this)">Przygotuj fakturę zaliczkową</a>');
+};
+window.fvPaidGo = function (id, btn) { busy(btn, true); api('um_fv_wplata', { id: id, data: val('fp-d') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Faktura zaliczkowa czeka na zatwierdzenie'); }, function () { busy(btn, false); }); };
 
 function kjEmail(u, k) { try { var j = JSON.parse(u.klient_json || '{}'); if (j.email) return j.email; } catch (e) {} return k.email || ''; }
 // --- akcje ---
@@ -471,6 +558,15 @@ function ustView() {
     h += '<div class="card pad" style="margin-top:14px"><h2 class="h2">Twój podpis w umowach (ELOK)</h2><div class="mut">Wstawia się do PDF przy każdej umowie, którą wysyłasz do podpisu. Narysuj palcem albo myszką.</div>' +
       '<div class="um-sigbox"><canvas id="us-cv"></canvas><div class="um-sigln"></div></div>' +
       '<div class="row" style="gap:8px;margin-top:8px"><a class="btn sm" onclick="window.usSigClear()">Wyczyść</a><span class="mut" id="us-sigst">' + (s.podpis_png ? 'Zapisany podpis:' : 'Brak zapisanego podpisu') + '</span>' + (s.podpis_png ? '<img class="um-sigimg" src="' + esc(s.podpis_png) + '" alt="Podpis ELOK">' : '') + '</div><div class="hint">Nowy podpis zapisze się po kliknięciu „Zapisz ustawienia”.</div></div>';
+    var pw = function (k, l) { return '<div><label class="f">' + l + '</label><input id="us-' + k + '" type="password" autocomplete="new-password" placeholder="' + (s[k + '_set'] ? 'zapisany – wpisz, żeby zmienić' : '') + '"></div>'; };
+    h += '<div class="card pad" style="margin-top:14px"><h2 class="h2">wFirma – faktury z umów</h2> ' + (s.wf_ok ? '<span class="pill um-st-zawarta">podłączona</span>' : '<span class="pill um-st-szkic">niepodłączona</span>') +
+      '<div class="mut" style="margin-top:6px">Po podpisaniu umowy panel przygotowuje proformę na zaliczkę, a po wpłacie fakturę zaliczkową. Każdą zatwierdzasz sam.</div>' +
+      '<div class="g2f">' + pw('um_wf_access', 'accessKey') + pw('um_wf_secret', 'secretKey') + '</div>' + pw('um_wf_app', 'appKey') +
+      '<div class="hint">Te same klucze co w panelu Tanich Oryginałów (to samo konto wFirma). Nowe: wFirma → Ustawienia → Bezpieczeństwo → Aplikacje → Klucze API.</div>' +
+      '<div class="g2f">' + inp('um_wf_company', 'ID firmy w wFirma (gdy konto ma kilka firm)', 'puste = domyślna') + '<div><label class="f">Konto bankowe na fakturach</label><select id="us-um_wf_konto"><option value="">domyślne z wFirma</option>' + (s.um_wf_konto ? '<option value="' + esc(s.um_wf_konto) + '" selected>konto nr ' + esc(s.um_wf_konto) + '</option>' : '') + '</select></div></div>' +
+      '<label class="row" style="gap:10px;margin-top:10px;cursor:pointer"><input type="checkbox" id="us-um_wf_logo"' + (s.um_wf_logo !== '0' ? ' checked' : '') + '> Logo ELOK. na PDF-ach (w wFirma zostaje logo Carbonmile)</label>' +
+      '<img src="faktura_logo.png" alt="Logo na fakturach" style="display:block;max-width:140px;margin:10px 0 4px;background:#fff;padding:8px;border-radius:8px">' +
+      '<div class="row" style="gap:8px;margin-top:10px"><a class="btn" onclick="window.usWfTest(this)">Sprawdź połączenie</a><span class="mut" id="us-wfst"></span></div></div>';
     h += '<div class="card pad" style="margin-top:14px"><h2 class="h2">Kopie zapasowe (min. 6 lat)</h2>' +
       '<div class="um-kop"><b>1. Skrzynka archiwum</b><div class="mut">Każda zawarta umowa (PDF z kartą) i co tydzień pełna kopia (ZIP) idą na ten adres. Najlepiej osobny Gmail tylko na archiwum.</div>' + inp('um_archiwum_email', 'E-mail archiwum', 'np. elok.archiwum.umow@gmail.com', 'email') + '</div>' +
       '<div class="um-kop"><b>2. Google Drive</b> ' + (s.gd_ok ? '<span class="pill um-st-zawarta">połączony' + (s.um_gd_konto ? ': ' + esc(s.um_gd_konto) : '') + '</span>' : '<span class="pill um-st-szkic">niepołączony</span>') +
@@ -489,11 +585,22 @@ function ustView() {
 }
 var US_PAD = null;
 window.usSigClear = function () { if (US_PAD) US_PAD.clear(); };
-var US_KEYS = ['um_f_nazwa', 'um_f_siedziba', 'um_f_krs', 'um_f_adres', 'um_f_nip', 'um_f_regon', 'um_f_r_imie', 'um_f_r_nazwisko', 'um_f_r_funkcja', 'um_f_email', 'um_nadawca_email', 'um_nadawca_nazwa', 'um_link_dni', 'um_archiwum_email', 'um_gd_client_id', 'um_gd_secret'];
-function usData() { var d = {}; for (var i = 0; i < US_KEYS.length; i++) d[US_KEYS[i]] = val('us-' + US_KEYS[i]); if (US_PAD && US_PAD.ok()) d.podpis_png = US_PAD.png(); return d; }
+var US_KEYS = ['um_f_nazwa', 'um_f_siedziba', 'um_f_krs', 'um_f_adres', 'um_f_nip', 'um_f_regon', 'um_f_r_imie', 'um_f_r_nazwisko', 'um_f_r_funkcja', 'um_f_email', 'um_nadawca_email', 'um_nadawca_nazwa', 'um_link_dni', 'um_archiwum_email', 'um_gd_client_id', 'um_gd_secret', 'um_wf_access', 'um_wf_secret', 'um_wf_app', 'um_wf_company', 'um_wf_konto'];
+function usData() { var d = {}; for (var i = 0; i < US_KEYS.length; i++) d[US_KEYS[i]] = val('us-' + US_KEYS[i]); d.um_wf_logo = $('us-um_wf_logo') && $('us-um_wf_logo').checked ? 1 : 0; if (US_PAD && US_PAD.ok()) d.podpis_png = US_PAD.png(); return d; }
 window.usSave = function (btn, cb) { var d = usData(); busy(btn, true); api('um_ust_zapisz', d, function () { busy(btn, false); toast('Zapisano ustawienia'); if (cb) cb(); else if (d.podpis_png) ustView(); }, function () { busy(btn, false); }); };
 window.usTest = function (btn) { window.usSave(null, function () { busy(btn, true); api('um_test_mail', { to: val('us-test') }, function (r) { busy(btn, false); toast('Wysłano test z ' + r.from + ' na ' + r.to); }, function () { busy(btn, false); }); }); };
 window.usGd = function () { window.usSave(null, function () { location.href = 'umowy_drive.php?start=1'; }); };
 window.usGdOff = function () { window.ask('Rozłączyć Google Drive?', 'Nowe kopie nie będą trafiać na Dysk. Pliki, które już tam są, zostają.', 'Rozłącz', function () { api('um_gd_rozlacz', {}, function () { toast('Rozłączono'); ustView(); }); }); };
+window.usWfTest = function (btn) {
+  window.usSave(null, function () {
+    busy(btn, true); $('us-wfst').textContent = 'Łączę z wFirma…';
+    api('um_fv_test', {}, function (r) {
+      busy(btn, false); $('us-wfst').textContent = 'Połączono. Kont bankowych: ' + r.konta.length + '.';
+      var sel = $('us-um_wf_konto'), cur = sel.value, o = '<option value="">domyślne z wFirma</option>';
+      for (var i = 0; i < r.konta.length; i++) o += '<option value="' + esc(r.konta[i].id) + '"' + (String(r.konta[i].id) === cur ? ' selected' : '') + '>' + esc(r.konta[i].nazwa || ('konto ' + r.konta[i].id)) + '</option>';
+      sel.innerHTML = o;
+    }, function () { busy(btn, false); $('us-wfst').textContent = ''; });
+  });
+};
 window.usKopia = function (btn) { busy(btn, true); api('um_kopia_teraz', {}, function (r) { busy(btn, false); toast('Zrobiono kopię: ' + r.nazwa); ustView(); }, function () { busy(btn, false); }); };
 })();
