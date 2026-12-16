@@ -165,28 +165,39 @@ function fv_pdf_zapisz($id) {
     q('UPDATE um_faktury SET pdf_plik=? WHERE id=?', array($rel, $f['id']));
     return $rel;
 }
-function fv_wyslij($id) {
-    $f = fv_row($id);
-    if (!in_array($f['status'], array('wystawiona', 'wyslana'), true)) throw new Exception('Najpierw zatwierdź fakturę.');
-    if ($f['pdf_plik'] === '' || !is_file(um_dir() . '/' . $f['pdf_plik'])) fv_pdf_zapisz($f['id']);
-    $f = fv_row($id); $u = um_get_row($f['umowa_id']);
-    if (!filter_var($f['email'], FILTER_VALIDATE_EMAIL)) throw new Exception('Brak poprawnego e-maila klienta.');
+// domyślna wiadomość do klienta (zwykły tekst, do poprawienia przed wysłaniem)
+function fv_mail_domyslny($f) {
+    $u = um_get_row($f['umowa_id']);
     $kw = um_kwota($f['brutto']) . ' zł brutto';
+    $podpis = "Pozdrawiam\n" . trim(setting('um_f_r_imie') . ' ' . setting('um_f_r_nazwisko')) . "\nELOK";
     if ($f['rodzaj'] === 'proforma') {
-        $t = 'Proforma ' . $f['numer'] . ' – zaliczka do umowy ' . $u['numer'];
-        $p = array('Dzień dobry,', 'w załączniku przesyłam fakturę proforma <b>' . h($f['numer']) . '</b> na zaliczkę do umowy nr ' . h($u['numer']) . ' – <b>' . $kw . '</b>.',
-            'Termin płatności: ' . um_data_pl(date('Y-m-d', strtotime(substr($f['wystawiona_at'], 0, 10) . ' +' . (int)$f['termin_dni'] . ' days'))) . '. Numer konta jest na proformie. W tytule przelewu proszę wpisać numer proformy.',
-            'Po zaksięgowaniu wpłaty wystawię fakturę zaliczkową i ruszamy z pracami.');
-    } else {
-        $t = 'Faktura zaliczkowa ' . $f['numer'] . ' – umowa ' . $u['numer'];
-        $p = array('Dzień dobry,', 'dziękuję za wpłatę zaliczki. W załączniku faktura zaliczkowa <b>' . h($f['numer']) . '</b> na <b>' . $kw . '</b> do umowy nr ' . h($u['numer']) . '.', 'Faktura jest opłacona, nic więcej nie trzeba robić.');
+        $termin = date('d.m.Y', strtotime(substr((string)$f['wystawiona_at'], 0, 10) . ' +' . (int)$f['termin_dni'] . ' days'));
+        return array('Proforma ' . $f['numer'] . ' – zaliczka do umowy ' . $u['numer'],
+            "Dzień dobry,\n\nw załączniku przesyłam fakturę proforma " . $f['numer'] . ' na zaliczkę do umowy nr ' . $u['numer'] . ' – ' . $kw . ".\n\n"
+            . 'Termin płatności: ' . $termin . ". Numer konta jest na proformie, w tytule przelewu proszę wpisać numer proformy.\n\n"
+            . "Po zaksięgowaniu wpłaty wystawię fakturę zaliczkową i zaczynamy prace.\n\n" . $podpis);
     }
-    $p[] = 'Pozdrawiam<br>' . h(trim(setting('um_f_r_imie') . ' ' . setting('um_f_r_nazwisko'))) . '<br>ELOK Agency';
+    return array('Faktura zaliczkowa ' . $f['numer'] . ' – umowa ' . $u['numer'],
+        "Dzień dobry,\n\ndziękuję za wpłatę zaliczki. W załączniku faktura zaliczkowa " . $f['numer'] . ' na ' . $kw . ' do umowy nr ' . $u['numer'] . ".\n\nFaktura jest opłacona.\n\n" . $podpis);
+}
+function fv_wyslij($id, $to = '', $temat = '', $tresc = '') {
+    $f = fv_row($id);
+    if (!in_array($f['status'], array('wystawiona', 'wyslana'), true)) throw new Exception('Najpierw wystaw dokument w wFirma.');
+    if ($f['pdf_plik'] === '' || !is_file(um_dir() . '/' . $f['pdf_plik'])) fv_pdf_zapisz($f['id']);
+    $f = fv_row($id);
+    list($dt, $dtr) = fv_mail_domyslny($f);
+    $to = trim($to) !== '' ? trim($to) : $f['email'];
+    $temat = trim($temat) !== '' ? trim($temat) : $dt;
+    $tresc = trim($tresc) !== '' ? trim($tresc) : $dtr;
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) throw new Exception('Błędny e-mail klienta.');
+    $p = array();
+    foreach (preg_split('/\n\s*\n/', str_replace("\r", '', $tresc)) as $par) if (trim($par) !== '') $p[] = nl2br(h(trim($par)), false);
     $plik = basename($f['pdf_plik']);
-    if (!um_mail($f['email'], $t, um_mail_html($t, $p), um_mail_text($t, $p), array(array($plik, file_get_contents(um_dir() . '/' . $f['pdf_plik']), 'application/pdf'))))
-        throw new Exception('Serwer nie przyjął maila – faktura jest w wFirma, wyślij ją ponownie przyciskiem „Wyślij do klienta”.');
-    q("UPDATE um_faktury SET status='wyslana', wyslana_at=?, blad='', updated_at=? WHERE id=?", array(now(), now(), $f['id']));
-    um_log($f['umowa_id'], 'fv_wyslana', $f['numer'] . ' wysłana na ' . $f['email']);
+    $txt = $tresc . "\n";
+    if (!um_mail($to, $temat, um_mail_html($temat, $p), $txt, array(array($plik, file_get_contents(um_dir() . '/' . $f['pdf_plik']), 'application/pdf'))))
+        throw new Exception('Serwer nie przyjął maila. Dokument jest w wFirma, spróbuj wysłać jeszcze raz.');
+    q("UPDATE um_faktury SET status='wyslana', email=?, wyslana_at=?, blad='', updated_at=? WHERE id=?", array($to, now(), now(), $f['id']));
+    um_log($f['umowa_id'], 'fv_wyslana', $f['numer'] . ' wysłana na ' . $to);
 }
 // zaliczka wpłynęła → faktura zaliczkowa czeka na zatwierdzenie
 function fv_wplata($id, $data = '') {

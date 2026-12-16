@@ -86,3 +86,6 @@ code{background:#F3F0E8;border-radius:5px;padding:1px 5px;font-size:12px}
 .um-fv-sum{border-top:1px solid #F0ECE4;margin-top:4px;padding-top:6px}
 .um-fv-sum b{font-size:16px}
 .um-fv-err{margin-top:8px;padding:8px 10px;border-radius:8px;background:#FDF0EE;color:#A23B2A;font-size:13px}
+.um-fv-pdf{display:block;width:100%;height:520px;border:1px solid #ECE8DF;border-radius:10px;margin-top:10px;background:#fff}
+.um-fv-att{display:flex;align-items:center;gap:8px;margin-top:10px;padding:10px 12px;border:1px dashed #DCD8D0;border-radius:10px;font-size:13px}
+.um-fv-att .mut{margin-left:auto}

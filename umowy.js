@@ -60,8 +60,8 @@ function umList() {
       '<div class="row" style="gap:8px"><a class="btn dark" onclick="window.umNowa()">' + ico(I.plus) + ' Nowa umowa</a></div></div>' + tabs();
     if (!r.ustawienia_ok) h += '<div class="card pad um-warn">' + ico('<path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="10"/>', 18) + '<div><b>Uzupełnij dane firmy do umów</b><div class="mut">Bez NIP-u, e-maila do umów i reprezentanta nie wyślesz umowy do podpisu.</div></div><a class="btn sm" onclick="window.umTab(\'ustawienia\')">Ustawienia</a></div>';
     if (r.fv_do && r.fv_do.length) {
-      h += '<div class="card pad um-fvbar"><div class="um-fvbar-h">' + ico(I.inv, 18) + '<b>Faktury do zatwierdzenia: ' + r.fv_do.length + '</b><span class="mut">Nic nie pójdzie do wFirma ani do klienta, dopóki nie klikniesz „Zatwierdź”.</span></div>';
-      for (var f = 0; f < r.fv_do.length; f++) { var x = r.fv_do[f]; h += '<div class="um-fvrow"><span><b>' + esc(FVR[x.rodzaj] || x.rodzaj) + '</b> · ' + esc(x.klient || '—') + ' · <span class="mut">' + esc(x.numer) + '</span></span><span class="num">' + zl(x.brutto) + ' brutto</span><a class="btn sm dark" onclick="window.umOpen(' + x.umowa_id + ')">Sprawdź i zatwierdź</a></div>'; }
+      h += '<div class="card pad um-fvbar"><div class="um-fvbar-h">' + ico(I.inv, 18) + '<b>Faktury do zatwierdzenia: ' + r.fv_do.length + '</b><span class="mut">Nic nie powstanie w wFirma ani nie pójdzie do klienta bez Twojego kliknięcia.</span></div>';
+      for (var f = 0; f < r.fv_do.length; f++) { var x = r.fv_do[f]; h += '<div class="um-fvrow"><span><b>' + esc(FVR[x.rodzaj] || x.rodzaj) + '</b> · ' + esc(x.klient || '—') + ' · <span class="mut">' + esc(x.numer) + '</span></span><span class="num">' + zl(x.brutto) + ' brutto</span><a class="btn sm dark" onclick="window.umOpen(' + x.umowa_id + ')">Sprawdź</a></div>'; }
       h += '</div>';
     }
     h += '<div class="grid g4" style="margin-bottom:14px">' +
@@ -277,17 +277,18 @@ function fvCard(r) {
         '<div class="kv"><span>Netto</span><b class="num">' + zl(f.netto) + '</b></div><div class="kv"><span>VAT ' + esc(f.vat) + '%</span><b class="num">' + zl(f.brutto - f.netto) + '</b></div>' +
         '<div class="kv um-fv-sum"><span>Do zapłaty</span><b class="num">' + zl(f.brutto) + '</b></div>' +
         '<div class="kv"><span>' + (f.rodzaj === 'proforma' ? 'Termin płatności' : 'Zapłacono') + '</span><b>' + (f.rodzaj === 'proforma' ? f.termin_dni + ' dni od wystawienia' : fdd(f.zaplacona_at)) + '</b></div>' +
-        '<div class="kv"><span>Wyślę na</span><b>' + esc(f.email || '—') + '</b></div></div>';
+        '<div class="kv"><span>E-mail klienta</span><b>' + esc(f.email || '—') + '</b></div></div>';
       if (f.blad) h += '<div class="um-fv-err">' + esc(f.blad) + '</div>';
-      h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Zatwierdź i wyślij</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>';
+      h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Wystaw w wFirma</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>';
     } else if (st === 'pominieta') {
       h += '<div class="mut">' + zl(f.brutto) + ' brutto · nie wystawiono</div><div class="row" style="margin-top:8px"><a class="btn sm" onclick="window.fvBack(' + f.id + ')">Przywróć</a></div>';
     } else {
       h += '<div class="kv"><span>Kwota</span><b class="num">' + zl(f.brutto) + ' brutto</b></div><div class="kv"><span>Wystawiona</span><b>' + fd(f.wystawiona_at) + '</b></div>' +
         '<div class="kv"><span>Do klienta</span><b>' + (f.wyslana_at ? fd(f.wyslana_at) + ' · ' + esc(f.email) : 'jeszcze nie wysłana') + '</b></div>' + (f.zaplacona_at && f.rodzaj === 'proforma' ? '<div class="kv"><span>Zaliczka wpłynęła</span><b>' + fdd(f.zaplacona_at) + '</b></div>' : '');
       if (f.blad) h += '<div class="um-fv-err">' + esc(f.blad) + '</div>';
-      h += '<div class="row" style="gap:8px;margin-top:10px">' + (f.pdf_plik ? '<a class="btn dark" href="faktura_plik.php?id=' + f.id + '" target="_blank" rel="noopener">' + ico(I.pdf) + ' PDF</a>' : '') +
-        '<a class="btn" onclick="window.fvSend(' + f.id + ',this)">' + ico(I.mail) + (f.wyslana_at ? ' Wyślij ponownie' : ' Wyślij do klienta') + '</a>' +
+      if (!f.wyslana_at) h += '<iframe class="um-fv-pdf" src="faktura_plik.php?id=' + f.id + '#toolbar=0&view=FitH" title="Podgląd PDF"></iframe>';
+      h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn" href="faktura_plik.php?id=' + f.id + '" target="_blank" rel="noopener">' + ico(I.pdf) + ' Otwórz PDF</a>' +
+        '<a class="btn ' + (f.wyslana_at ? '' : 'dark') + '" onclick="window.fvSend(' + f.id + ',this)">' + ico(I.mail) + (f.wyslana_at ? ' Wyślij ponownie' : ' Wyślij do klienta') + '</a>' +
         (f.rodzaj === 'proforma' && !maZal[f.id] ? '<a class="btn gold" onclick="window.fvPaid(' + f.id + ')">' + ico(I.check) + ' Zaliczka wpłynęła</a>' : '') + '</div>';
     }
     h += '</div>';
@@ -297,8 +298,8 @@ function fvCard(r) {
 function fvFind(id) { var l = UM.cur.faktury || []; for (var i = 0; i < l.length; i++) if (+l[i].id === +id) return l[i]; return null; }
 window.fvOk = function (id, btn) {
   var f = fvFind(id);
-  window.ask('Wystawić ' + (f.rodzaj === 'proforma' ? 'proformę' : 'fakturę zaliczkową') + '?', 'Dokument na ' + zl(f.brutto) + ' brutto powstanie w wFirma z logo ELOK i od razu pójdzie mailem do klienta (' + esc(f.email) + ').' + (f.rodzaj === 'zaliczkowa' ? ' Faktura zaliczkowa trafi też do KSeF.' : ''), 'Zatwierdź i wyślij', function () {
-    busy(btn, true); api('um_fv_zatwierdz', { id: id }, function (r) { UM.cur = r.r; umRender(); toast((r.f.rodzaj === 'proforma' ? 'Proforma ' : 'Faktura ') + r.f.numer + ' wysłana do klienta'); }, function () { busy(btn, false); window.umOpen(UM.cur.u.id); });
+  window.ask('Wystawić ' + (f.rodzaj === 'proforma' ? 'proformę' : 'fakturę zaliczkową') + ' w wFirma?', 'Dokument na ' + zl(f.brutto) + ' brutto powstanie w wFirma. Do klienta jeszcze nic nie pójdzie – najpierw zobaczysz PDF, potem klikniesz „Wyślij do klienta”.' + (f.rodzaj === 'zaliczkowa' ? ' Faktura zaliczkowa trafi też do KSeF.' : ''), 'Wystaw w wFirma', function () {
+    busy(btn, true); api('um_fv_zatwierdz', { id: id }, function (r) { UM.cur = r.r; umRender(); toast((r.f.rodzaj === 'proforma' ? 'Proforma ' : 'Faktura ') + r.f.numer + ' wystawiona w wFirma'); }, function () { busy(btn, false); window.umOpen(UM.cur.u.id); });
   });
 };
 window.fvEdit = function (id) {
@@ -313,7 +314,18 @@ window.fvBr = function () { var n = parseFloat(String(val('fe-k')).replace(/\s/g
 window.fvEditGo = function (id, btn) { busy(btn, true); api('um_fv_kwota', { id: id, nazwa: val('fe-n'), netto: val('fe-k'), termin_dni: val('fe-t') || 7, email: val('fe-e') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Zapisano'); }, function () { busy(btn, false); }); };
 window.fvSkip = function (id) { window.ask('Pominąć tę fakturę?', 'Nie powstanie w wFirma. Możesz ją później przywrócić.', 'Pomiń', function () { api('um_fv_pomin', { id: id }, function (r) { UM.cur = r.r; umRender(); }); }); };
 window.fvBack = function (id) { api('um_fv_przywroc', { id: id }, function (r) { UM.cur = r.r; umRender(); }); };
-window.fvSend = function (id, btn) { busy(btn, true); api('um_fv_wyslij', { id: id }, function (r) { UM.cur = r.r; umRender(); toast('Wysłano do klienta'); }, function () { busy(btn, false); }); };
+window.fvSend = function (id, btn) {
+  busy(btn, true);
+  api('um_fv_mail', { id: id }, function (m) {
+    busy(btn, false); var f = fvFind(id);
+    window.openModal('Wyślij do klienta', '<label class="f">Do</label><input id="fm-to" type="email" value="' + esc(m.to) + '">' +
+      '<label class="f">Temat</label><input id="fm-t" value="' + esc(m.temat) + '">' +
+      '<label class="f">Wiadomość</label><textarea id="fm-b" rows="11">' + esc(m.tresc) + '</textarea>' +
+      '<div class="um-fv-att">' + ico(I.pdf) + ' <span>' + esc((f.rodzaj === 'proforma' ? 'Proforma ' : 'Faktura zaliczkowa ') + f.numer) + '.pdf</span><span class="mut">załączy się sam</span></div>',
+      '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvSendGo(' + id + ',this)">' + ico(I.send) + ' Wyślij</a>', true);
+  }, function () { busy(btn, false); });
+};
+window.fvSendGo = function (id, btn) { busy(btn, true); api('um_fv_wyslij', { id: id, to: val('fm-to'), temat: val('fm-t'), tresc: val('fm-b') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Wysłano do klienta'); }, function () { busy(btn, false); }); };
 window.fvPaid = function (id) {
   var d = new Date(), t = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   window.openModal('Zaliczka wpłynęła', '<p class="mut" style="margin:10px 0">Panel przygotuje fakturę zaliczkową na tę samą kwotę. Zobaczysz ją przed wystawieniem.</p><label class="f">Data wpłaty</label><input id="fp-d" type="date" value="' + t + '">',

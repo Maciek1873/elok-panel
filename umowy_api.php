@@ -333,13 +333,18 @@ function um_api($a) {
         out(array('rows' => fv_lista(), 'ready' => fv_ready()));
 
     case 'um_fv_zatwierdz': // wystawia w wFirma i (domyślnie) wysyła PDF klientowi
-        $f = fv_wystaw((int)g('id'), (int)g('wyslij', 1) === 1);
+        $f = fv_wystaw((int)g('id'), (int)g('wyslij', 0) === 1);
         out(array('f' => $f, 'r' => um_full($f['umowa_id'])));
 
     case 'um_fv_wyslij':
         $f = fv_row((int)g('id')); if (!$f) fail('Nie ma takiej faktury.');
-        fv_wyslij($f['id']);
+        fv_wyslij($f['id'], gs('to', 190), gs('temat', 255), mb_substr((string)g('tresc'), 0, 8000));
         out(array('r' => um_full($f['umowa_id'])));
+
+    case 'um_fv_mail': // domyślna wiadomość do okienka „Wyślij”
+        $f = fv_row((int)g('id')); if (!$f) fail('Nie ma takiej faktury.');
+        list($t, $b) = fv_mail_domyslny($f);
+        out(array('to' => $f['email'], 'temat' => $t, 'tresc' => $b));
 
     case 'um_fv_kwota': // poprawka przed zatwierdzeniem (kwota netto, nazwa pozycji, e-mail)
         $f = fv_row((int)g('id')); if (!$f || $f['status'] !== 'do_zatwierdzenia') fail('Zmieniać można tylko fakturę przed zatwierdzeniem.');
