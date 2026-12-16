@@ -5,6 +5,7 @@
 if (!defined('ELOK')) { http_response_code(403); exit; }
 
 define('FV_SCHEMA', '1');
+define('FV_MARKA', 'CARBONMILEDESIGN SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ – marka ELOK Agency.');
 $GLOBALS['FV_RODZAJ'] = array('proforma' => 'Proforma na zaliczkę', 'zaliczkowa' => 'Faktura zaliczkowa');
 $GLOBALS['FV_STATUS'] = array('do_zatwierdzenia' => 'Do zatwierdzenia', 'w_toku' => 'Wystawiam…', 'wystawiona' => 'Wystawiona', 'wyslana' => 'Wysłana do klienta', 'pominieta' => 'Pominięta');
 
@@ -128,7 +129,7 @@ function fv_wystaw($id, $wyslij = true) {
             'type' => $f['rodzaj'] === 'proforma' ? 'proforma' : (setting('um_wf_typ_zal') ?: 'advance'),
             'price_type' => 'netto', 'paymentmethod' => 'transfer', 'date' => $dzis, 'disposaldate' => $dzis,
             'paymentdate' => date('Y-m-d', strtotime('+' . max(1, (int)$f['termin_dni']) . ' days')),
-            'description' => 'ELOK Agency – CARBONMILEDESIGN SP. Z O.O. Umowa nr ' . $u['numer'] . '.',
+            'description' => FV_MARKA . ' Umowa nr ' . $u['numer'] . '.',
             'id_external' => 'ELOK-' . $f['id'],
             'contractor' => fv_kontrahent($k),
             'invoicecontents' => array('0' => array('invoicecontent' => array('name' => $f['nazwa'], 'unit' => 'usł.', 'count' => 1, 'price' => (float)$f['netto'], 'vat' => (string)$f['vat']))),
@@ -201,7 +202,7 @@ function fv_wplata($id, $data = '') {
 }
 
 // ---------- Logo ELOK na PDF z wFirma ----------
-// W wFirma zostaje logo firmy (jedno na firmę). Podmieniamy obrazek logo w PDF na faktura_logo.png – treść dokumentu bez zmian.
+// W wFirma zostaje logo firmy (jedno na firmę). Podmieniamy obrazek logo w PDF na faktura_logo.png (samo „ELOK.”) – treść dokumentu bez zmian.
 // Dopisujemy nową wersję obiektu-obrazka (aktualizacja przyrostowa PDF), szyfrowaną tym samym kluczem. Gdy coś się nie zgadza – oryginał.
 function fv_hash2b($pwd, $salt, $udata = '') {
     $k = hash('sha256', $pwd . $salt . $udata, true);

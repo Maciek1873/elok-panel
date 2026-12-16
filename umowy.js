@@ -271,7 +271,7 @@ function fvCard(r) {
     var f = fv[i], st = f.status;
     h += '<div class="um-fv' + (st === 'do_zatwierdzenia' ? ' do' : '') + '"><div class="um-fv-h"><b>' + esc(FVR[f.rodzaj] || f.rodzaj) + (f.numer ? ' ' + esc(f.numer) : '') + '</b><span class="pill um-st-' + FVC[st] + '">' + esc(FVS[st] || st) + '</span></div>';
     if (st === 'do_zatwierdzenia' || st === 'w_toku') {
-      h += '<div class="um-fv-doc"><div class="um-fv-logo">ELOK<span>.</span> <small>Agency</small><em>CARBONMILEDESIGN SP. Z O.O.</em></div>' +
+      h += '<div class="um-fv-doc"><div class="um-fv-logo">ELOK<span>.</span><em>CARBONMILEDESIGN SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ – marka ELOK Agency</em></div>' +
         '<div class="kv"><span>Nabywca</span><b>' + esc((r.klient || {}).nazwa || '—') + '</b></div>' +
         '<div class="kv"><span>Pozycja</span><b style="text-align:right;max-width:70%">' + esc(f.nazwa) + '</b></div>' +
         '<div class="kv"><span>Netto</span><b class="num">' + zl(f.netto) + '</b></div><div class="kv"><span>VAT ' + esc(f.vat) + '%</span><b class="num">' + zl(f.brutto - f.netto) + '</b></div>' +
@@ -552,8 +552,8 @@ function ustView() {
       '<div class="g2f">' + pw('um_wf_access', 'accessKey') + pw('um_wf_secret', 'secretKey') + '</div>' + pw('um_wf_app', 'appKey') +
       '<div class="hint">Te same klucze co w panelu Tanich Oryginałów (to samo konto wFirma). Nowe: wFirma → Ustawienia → Bezpieczeństwo → Aplikacje → Klucze API.</div>' +
       '<div class="g2f">' + inp('um_wf_company', 'ID firmy w wFirma (gdy konto ma kilka firm)', 'puste = domyślna') + '<div><label class="f">Konto bankowe na fakturach</label><select id="us-um_wf_konto"><option value="">domyślne z wFirma</option>' + (s.um_wf_konto ? '<option value="' + esc(s.um_wf_konto) + '" selected>konto nr ' + esc(s.um_wf_konto) + '</option>' : '') + '</select></div></div>' +
-      '<label class="row" style="gap:10px;margin-top:10px;cursor:pointer"><input type="checkbox" id="us-um_wf_logo"' + (s.um_wf_logo !== '0' ? ' checked' : '') + '> Logo ELOK Agency na PDF-ach (w wFirma zostaje logo Carbonmile)</label>' +
-      '<img src="faktura_logo.png" alt="Logo na fakturach" style="display:block;max-width:220px;margin:10px 0 4px;background:#fff;padding:8px;border-radius:8px">' +
+      '<label class="row" style="gap:10px;margin-top:10px;cursor:pointer"><input type="checkbox" id="us-um_wf_logo"' + (s.um_wf_logo !== '0' ? ' checked' : '') + '> Logo ELOK. na PDF-ach (w wFirma zostaje logo Carbonmile)</label>' +
+      '<img src="faktura_logo.png" alt="Logo na fakturach" style="display:block;max-width:140px;margin:10px 0 4px;background:#fff;padding:8px;border-radius:8px">' +
       '<div class="row" style="gap:8px;margin-top:10px"><a class="btn" onclick="window.usWfTest(this)">Sprawdź połączenie</a><span class="mut" id="us-wfst"></span></div></div>';
     h += '<div class="card pad" style="margin-top:14px"><h2 class="h2">Kopie zapasowe (min. 6 lat)</h2>' +
       '<div class="um-kop"><b>1. Skrzynka archiwum</b><div class="mut">Każda zawarta umowa (PDF z kartą) i co tydzień pełna kopia (ZIP) idą na ten adres. Najlepiej osobny Gmail tylko na archiwum.</div>' + inp('um_archiwum_email', 'E-mail archiwum', 'np. elok.archiwum.umow@gmail.com', 'email') + '</div>' +

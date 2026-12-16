@@ -82,7 +82,7 @@ code{background:#F3F0E8;border-radius:5px;padding:1px 5px;font-size:12px}
 .um-fv-logo{font-family:Archivo,'Helvetica Neue',Arial,sans-serif;font-weight:900;font-size:22px;letter-spacing:-.03em;line-height:1;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #F0ECE4}
 .um-fv-logo span{color:#A8875A}
 .um-fv-logo small{font-family:inherit;font-weight:600;font-size:13px;letter-spacing:0}
-.um-fv-logo em{display:block;font-style:normal;font-weight:600;font-size:9.5px;letter-spacing:.18em;color:#77736b;margin-top:4px}
+.um-fv-logo em{display:block;font-family:Inter,Arial,sans-serif;font-style:normal;font-weight:500;font-size:11px;letter-spacing:0;color:#77736b;margin-top:8px}
 .um-fv-sum{border-top:1px solid #F0ECE4;margin-top:4px;padding-top:6px}
 .um-fv-sum b{font-size:16px}
 .um-fv-err{margin-top:8px;padding:8px 10px;border-radius:8px;background:#FDF0EE;color:#A23B2A;font-size:13px}
