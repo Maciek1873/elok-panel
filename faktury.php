@@ -4,7 +4,7 @@
 // Wymaga umowy.php (um_dir, um_http, um_mail, um_nip_lookup).
 if (!defined('ELOK')) { http_response_code(403); exit; }
 
-define('FV_SCHEMA', '1');
+define('FV_SCHEMA', '2');
 $GLOBALS['FV_RODZAJ'] = array('proforma' => 'Proforma na zaliczkę', 'zaliczkowa' => 'Faktura zaliczkowa');
 $GLOBALS['FV_STATUS'] = array('do_zatwierdzenia' => 'Do zatwierdzenia', 'w_toku' => 'Wystawiam…', 'wystawiona' => 'Wystawiona', 'wyslana' => 'Wysłana do klienta', 'pominieta' => 'Pominięta');
 
@@ -18,6 +18,17 @@ function fv_migrate_if() {
         wystawiona_at DATETIME NULL, wyslana_at DATETIME NULL, zaplacona_at DATETIME NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
         KEY um (umowa_id), KEY st (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // v2: klucz unikalny – jedna proforma na umowę i jedna zaliczkowa na proformę (bez dubli przy równoczesnych zapytaniach)
+    add_col('um_faktury', 'klucz', 'VARCHAR(40) NULL');
+    if (!val("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='um_faktury' AND INDEX_NAME='kl'")) {
+        $seen = array();
+        foreach (all("SELECT id, rodzaj, umowa_id, proforma_id, status, wf_id FROM um_faktury ORDER BY (wf_id IS NULL), (status='pominieta'), id") as $r) {
+            $k = $r['rodzaj'] === 'proforma' ? 'P-' . $r['umowa_id'] : 'Z-' . (int)$r['proforma_id'];
+            if (!isset($seen[$k])) { $seen[$k] = 1; q('UPDATE um_faktury SET klucz=? WHERE id=?', array($k, $r['id'])); }
+            elseif ($r['status'] === 'do_zatwierdzenia' && !$r['wf_id']) q("UPDATE um_faktury SET status='pominieta', blad='Duplikat – usunięty automatycznie' WHERE id=?", array($r['id']));
+        }
+        db()->exec('ALTER TABLE um_faktury ADD UNIQUE KEY kl (klucz)');
+    }
     $def = array('um_wf_access' => '', 'um_wf_secret' => '', 'um_wf_app' => '', 'um_wf_company' => '', 'um_wf_konto' => '', 'um_wf_logo' => '1', 'um_wf_typ_zal' => 'advance');
     foreach ($def as $k => $v) if (setting($k, null) === null) setting_set($k, $v);
     setting_set('fv_schema', FV_SCHEMA);
@@ -99,8 +110,9 @@ function fv_sync() {
     foreach (all("SELECT u.* FROM um_umowy u LEFT JOIN um_faktury f ON f.umowa_id=u.id AND f.rodzaj='proforma' WHERE u.status='zawarta' AND u.typ='wdrozenie' AND f.id IS NULL") as $u) {
         $pl = fv_plan($u); if (!$pl) continue;
         $k = um_klient($u['klient_id']);
-        q('INSERT INTO um_faktury(umowa_id,rodzaj,status,nazwa,netto,vat,brutto,termin_dni,email,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-            array($u['id'], 'proforma', 'do_zatwierdzenia', $pl['nazwa'], $pl['netto'], '23', $pl['brutto'], $pl['dni'], $k ? $k['email'] : '', now(), now()));
+        $ins = q('INSERT IGNORE INTO um_faktury(umowa_id,rodzaj,status,nazwa,netto,vat,brutto,termin_dni,email,klucz,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+            array($u['id'], 'proforma', 'do_zatwierdzenia', $pl['nazwa'], $pl['netto'], '23', $pl['brutto'], $pl['dni'], $k ? $k['email'] : '', 'P-' . $u['id'], now(), now()));
+        if ($ins->rowCount() !== 1) continue;   // inne zapytanie właśnie ją dodało
         um_log($u['id'], 'fv_przygotowana', 'Proforma na zaliczkę ' . um_kwota($pl['brutto']) . ' zł brutto czeka na zatwierdzenie');
         $n++;
         push('Proforma do zatwierdzenia', $u['numer'] . ' – ' . ($k ? $k['nazwa'] : '') . ': ' . um_kwota($pl['brutto']) . ' zł brutto', BASE_URL . '/#umowy');
@@ -109,7 +121,7 @@ function fv_sync() {
 }
 function fv_row($id) { return one('SELECT * FROM um_faktury WHERE id=?', array((int)$id)); }
 function fv_lista($umowaId = 0) {
-    $w = $umowaId ? 'f.umowa_id=' . (int)$umowaId : "f.status<>'pominieta'";
+    $w = ($umowaId ? 'f.umowa_id=' . (int)$umowaId : "f.status<>'pominieta'") . ' AND (f.klucz IS NOT NULL OR f.wf_id IS NOT NULL)';   // bez dawnych dubli
     return all('SELECT f.*, u.numer umowa_numer, k.nazwa klient FROM um_faktury f JOIN um_umowy u ON u.id=f.umowa_id LEFT JOIN um_klienci k ON k.id=u.klient_id WHERE ' . $w . ' ORDER BY f.id DESC LIMIT 200');
 }
 
@@ -206,8 +218,9 @@ function fv_wplata($id, $data = '') {
     if (val("SELECT COUNT(*) FROM um_faktury WHERE proforma_id=? AND rodzaj='zaliczkowa'", array($f['id']))) throw new Exception('Faktura zaliczkowa do tej proformy już jest.');
     $d = preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) ? $data : date('Y-m-d');
     q('UPDATE um_faktury SET zaplacona_at=?, updated_at=? WHERE id=?', array($d . ' 12:00:00', now(), $f['id']));
-    q('INSERT INTO um_faktury(umowa_id,rodzaj,status,nazwa,netto,vat,brutto,termin_dni,proforma_id,email,zaplacona_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        array($f['umowa_id'], 'zaliczkowa', 'do_zatwierdzenia', $f['nazwa'], $f['netto'], $f['vat'], $f['brutto'], 0, $f['id'], $f['email'], $d . ' 12:00:00', now(), now()));
+    $ins = q('INSERT IGNORE INTO um_faktury(umowa_id,rodzaj,status,nazwa,netto,vat,brutto,termin_dni,proforma_id,email,klucz,zaplacona_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        array($f['umowa_id'], 'zaliczkowa', 'do_zatwierdzenia', $f['nazwa'], $f['netto'], $f['vat'], $f['brutto'], 0, $f['id'], $f['email'], 'Z-' . $f['id'], $d . ' 12:00:00', now(), now()));
+    if ($ins->rowCount() !== 1) throw new Exception('Faktura zaliczkowa do tej proformy już jest.');
     um_log($f['umowa_id'], 'fv_wplata', 'Zaliczka wpłynęła (' . um_data_pl($d) . ') – faktura zaliczkowa czeka na zatwierdzenie');
 }
 
