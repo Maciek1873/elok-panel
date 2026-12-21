@@ -280,7 +280,7 @@ function fvCard(r) {
         '<div class="kv"><span>E-mail klienta</span><b>' + esc(f.email || '—') + '</b></div></div>';
       var wzb = f.rodzaj === 'zaliczkowa' && !!f.blad;
       if (f.blad) h += '<div class="um-fv-err">' + esc(wzb ? f.blad.replace('ZAL_WZOR: ', '') : f.blad) + '</div>';
-      if (wzb) h += '<div class="row" style="margin-top:10px"><a class="btn dark" onclick="window.fvWzor(' + f.id + ')">Wskaż ręczną zaliczkową</a></div>';
+      if (wzb) h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn dark" onclick="window.fvWzor(' + f.id + ')">Wskaż ręczną zaliczkową</a><a class="btn" onclick="window.fvDiag(this)">Diagnostyka dla Claude</a></div>';
       h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Wystaw w wFirma</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>' +
         (f.blad ? '<div class="hint" style="margin-top:8px">Wystawiłeś ją już ręcznie w wFirma? <a class="um-a" onclick="window.fvLink(' + f.id + ')">Podepnij po numerze</a> – PDF z logo ELOK i wysyłka zostaną w panelu.</div>' : '');
     } else if (st === 'pominieta') {
@@ -326,6 +326,14 @@ window.fvWzor = function (id) {
     '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvWzorGo(' + id + ',this)">Wystaw w wFirma</a>');
 };
 window.fvWzorGo = function (id, btn) { busy(btn, true); api('um_fv_wzor', { id: id, numer: val('fw-n') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Faktura ' + r.f.numer + ' wystawiona w wFirma'); }, function () { busy(btn, false); }); };
+window.fvDiag = function (btn) {
+  busy(btn, true);
+  api('um_fv_diag', {}, function (r) {
+    busy(btn, false);
+    window.openModal('Diagnostyka wFirma', '<p class="mut" style="margin:10px 0">Kliknij „Kopiuj” i wklej to Claude. Bez kluczy i danych klienta.</p><textarea id="fd-t" readonly style="width:100%;height:340px;font:12px/1.4 monospace">' + esc(r.txt) + '</textarea>',
+      '<a class="btn" onclick="window.closeModal()">Zamknij</a><a class="btn dark" onclick="var t=document.getElementById(\'fd-t\');t.select();try{navigator.clipboard.writeText(t.value);}catch(e){document.execCommand(\'copy\');}toast(\'Skopiowano\')">Kopiuj</a>');
+  }, function () { busy(btn, false); });
+};
 window.fvSkip = function (id) { window.ask('Pominąć tę fakturę?', 'Nie powstanie w wFirma. Możesz ją później przywrócić.', 'Pomiń', function () { api('um_fv_pomin', { id: id }, function (r) { UM.cur = r.r; umRender(); }); }); };
 window.fvBack = function (id) { api('um_fv_przywroc', { id: id }, function (r) { UM.cur = r.r; umRender(); }); };
 window.fvSend = function (id, btn) {

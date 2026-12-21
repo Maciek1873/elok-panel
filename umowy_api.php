@@ -381,6 +381,20 @@ function um_api($a) {
         fv_wplata($f['id'], gs('data', 10));
         out(array('r' => um_full($f['umowa_id'])));
 
+    case 'um_fv_diag': // podgląd ręcznej zaliczkowej z wFirma (dekretacja, schemat) – do diagnozy
+        $wz = json_decode((string)setting('um_wf_wzor_zal'), true); $o = array('wzor' => $wz);
+        $nr = gs('numer', 80); if ($nr === '' && !empty($wz['numer'])) $nr = $wz['numer'];
+        $tryj = function ($m, $a, $b = null) { try { return fv_call($m, $a, $b); } catch (Exception $e) { return 'BLAD: ' . $e->getMessage(); } };
+        $d = fv_find('invoices', 'invoice', 'fullnumber', $nr);
+        if (!empty($d['id'])) {
+            $o['get'] = $tryj('invoices', 'get/' . (int)$d['id']);
+            $o['ledger_operations'] = $tryj('ledger_operations', 'find', array('ledger_operations' => array('parameters' => array('conditions' => array('0' => array('condition' => array('field' => 'invoice.id', 'operator' => 'eq', 'value' => (int)$d['id']))), 'limit' => 20))));
+        }
+        if (!empty($wz['ledger_operation_schema']['id'])) $o['schema'] = $tryj('ledger_operation_schemas', 'get/' . (int)$wz['ledger_operation_schema']['id']);
+        // dane osobowe kontrahenta nie są potrzebne
+        array_walk_recursive($o, function (&$v, $k) { if (in_array($k, array('nip', 'street', 'zip', 'city', 'phone', 'email', 'name', 'altname', 'account_number', 'number_bank'), true) && is_string($v) && $v !== '') $v = '…'; });
+        out(array('txt' => json_encode($o, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
+
     case 'um_fv_test': // sprawdzenie kluczy + lista kont bankowych w wFirma
         $j = fv_call('company_accounts', 'find', array('company_accounts' => array('parameters' => array('limit' => 20))));
         $k = array();
