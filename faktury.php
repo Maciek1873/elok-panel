@@ -151,7 +151,7 @@ function fv_wystaw($id, $wyslij = true) {
         }
         if ($f['rodzaj'] === 'zaliczkowa' && setting('um_wf_schema_zal') !== '') $inv['schema'] = setting('um_wf_schema_zal');   // schemat podpatrzony z zaliczkowej wystawionej ręcznie w wFirma
         if ((int)setting('um_wf_konto')) $inv['company_account'] = array('id' => (int)setting('um_wf_konto'));
-        if ($f['rodzaj'] === 'zaliczkowa' && strpos((string)setting('um_wf_wzor_zal'), '"v":3') === false) { $st = json_decode((string)setting('um_wf_wzor_zal'), true); fv_ucz_zaliczkowa(!empty($st['numer']) ? $st['numer'] : ''); }   // ustawienia z ręcznej zaliczkowej w wFirma
+        if ($f['rodzaj'] === 'zaliczkowa' && strpos((string)setting('um_wf_wzor_zal'), '"v":4') === false) { $st = json_decode((string)setting('um_wf_wzor_zal'), true); fv_ucz_zaliczkowa(!empty($st['numer']) ? $st['numer'] : ''); }   // ustawienia z ręcznej zaliczkowej w wFirma
         $warianty = array($inv);
         if ($f['rodzaj'] === 'zaliczkowa') {
             $wz = json_decode((string)setting('um_wf_wzor_zal'), true); if (!is_array($wz)) $wz = array();
@@ -159,14 +159,12 @@ function fv_wystaw($id, $wyslij = true) {
             $pf = $f['proforma_id'] ? fv_row($f['proforma_id']) : null;
             $link = !empty($wz['link']) ? $wz['link'] : 'order';   // pole, którym ręczna zaliczkowa wskazuje proformę
             if ($pf && $pf['wf_id']) $inv[$link] = array('id' => (int)$pf['wf_id']);
-            // kolejne próby: z proformą (dekretacja domyślna), bez serii, potem ze schematem i dekretacją jak w ręcznej zaliczkowej
-            $warianty = array($inv);
-            $v = $inv; unset($v['series']); if (!empty($inv['series'])) $warianty[] = $v;
-            if (!empty($wz['ledger_operation_schema'])) {
-                $v = $inv; $v['ledger_operation_schema'] = $wz['ledger_operation_schema'];
-                if (!empty($wz['ledger_operations']) && !empty($wz['brutto'])) $v['ledger_operations'] = fv_skaluj($wz['ledger_operations'], (float)$f['brutto'] / (float)$wz['brutto']);
-                $warianty[] = $v;
-            }
+            // jak w ręcznej zaliczkowej: dekretacja nie automatyczna (ledger_auto 0, księgowa dekretuje w wFirma)
+            $inv['ledger_auto'] = 0;
+            if (!empty($wz['account_type'])) $inv['account_type'] = $wz['account_type'];
+            $warianty = array($inv);   // kolejne próby: ze schematem księgowym, bez serii
+            if (!empty($wz['ledger_operation_schema'])) { $v = $inv; $v['ledger_operation_schema'] = $wz['ledger_operation_schema']; $warianty[] = $v; }
+            if (!empty($inv['series'])) { $v = $inv; unset($v['series']); $warianty[] = $v; }
         }
         $bl = array();
         foreach ($warianty as $i => $v) {
@@ -292,13 +290,14 @@ function fv_ucz_zaliczkowa($numer = '') {
     if (!empty($wzor['ledger_operation_schema']['id'])) $o['ledger_operation_schema'] = array('id' => (int)$wzor['ledger_operation_schema']['id']);
     if (!empty($wzor['ledger_operations']) && is_array($wzor['ledger_operations'])) $o['ledger_operations'] = fv_bez_id($wzor['ledger_operations']);
     if (!empty($wzor['total'])) $o['brutto'] = (float)$wzor['total'];
+    if (!empty($wzor['account_type'])) $o['account_type'] = (string)$wzor['account_type'];
     foreach (array('order', 'parent') as $kk) {   // które pole wskazuje proformę, z której zrobiono zaliczkową
         if (empty($wzor[$kk]['id'])) continue;
         try { $p = fv_first(fv_call('invoices', 'get/' . (int)$wzor[$kk]['id']), 'invoices', 'invoice'); if (!empty($p['type']) && $p['type'] === 'proforma') { $o['link'] = $kk; break; } } catch (Exception $e) {}
     }
     $refs = array();   // do diagnozy
     foreach ($wzor as $kk => $vv) if (is_array($vv) && !empty($vv['id']) && !in_array($kk, array('contractor', 'contractor_detail', 'contractor_receiver', 'company', 'company_detail', 'translation_language', 'email'), true)) $refs[] = $kk;
-    $o['refs'] = implode(',', $refs); $o['v'] = 3;
+    $o['refs'] = implode(',', $refs); $o['v'] = 4;
     setting_set('um_wf_wzor_zal', json_encode($o, JSON_UNESCAPED_UNICODE));
     return $o;
 }
