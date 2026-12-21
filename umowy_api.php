@@ -359,6 +359,12 @@ function um_api($a) {
         $x = fv_podepnij($f['id'], gs('numer', 80));
         out(array('r' => um_full($f['umowa_id']), 'x' => $x));
 
+    case 'um_fv_wzor': // wskazana ręczna zaliczkowa jako wzór, potem wystawienie z panelu
+        $f = fv_row((int)g('id')); if (!$f || $f['rodzaj'] !== 'zaliczkowa' || $f['status'] !== 'do_zatwierdzenia') fail('To działa tylko na fakturze zaliczkowej przed wystawieniem.');
+        try { fv_ucz_zaliczkowa(gs('numer', 80)); } catch (Exception $e) { fail($e->getMessage()); }
+        try { $x = fv_wystaw($f['id'], 0); } catch (Exception $e) { fail($e->getMessage()); }
+        out(array('r' => um_full($f['umowa_id']), 'f' => $x));
+
     case 'um_fv_pomin':
         $f = fv_row((int)g('id')); if (!$f || $f['status'] !== 'do_zatwierdzenia') fail('Pominąć można tylko fakturę przed zatwierdzeniem.');
         q("UPDATE um_faktury SET status='pominieta', updated_at=? WHERE id=?", array(now(), $f['id']));
