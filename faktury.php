@@ -151,21 +151,27 @@ function fv_wystaw($id, $wyslij = true) {
         }
         if ($f['rodzaj'] === 'zaliczkowa' && setting('um_wf_schema_zal') !== '') $inv['schema'] = setting('um_wf_schema_zal');   // schemat podpatrzony z zaliczkowej wystawionej ręcznie w wFirma
         if ((int)setting('um_wf_konto')) $inv['company_account'] = array('id' => (int)setting('um_wf_konto'));
-        if ($f['rodzaj'] === 'zaliczkowa' && strpos((string)setting('um_wf_wzor_zal'), '"v":2') === false) { $st = json_decode((string)setting('um_wf_wzor_zal'), true); fv_ucz_zaliczkowa(!empty($st['numer']) ? $st['numer'] : ''); }   // ustawienia z ręcznej zaliczkowej w wFirma
+        if ($f['rodzaj'] === 'zaliczkowa' && strpos((string)setting('um_wf_wzor_zal'), '"v":3') === false) { $st = json_decode((string)setting('um_wf_wzor_zal'), true); fv_ucz_zaliczkowa(!empty($st['numer']) ? $st['numer'] : ''); }   // ustawienia z ręcznej zaliczkowej w wFirma
         $warianty = array($inv);
         if ($f['rodzaj'] === 'zaliczkowa') {
             $wz = json_decode((string)setting('um_wf_wzor_zal'), true); if (!is_array($wz)) $wz = array();
-            foreach (array('type', 'schema', 'series', 'ledger_operation_schema') as $kk) if (!empty($wz[$kk])) $inv[$kk] = $wz[$kk];
+            foreach (array('type', 'schema', 'series') as $kk) if (!empty($wz[$kk])) $inv[$kk] = $wz[$kk];
             $pf = $f['proforma_id'] ? fv_row($f['proforma_id']) : null;
-            $link = !empty($wz['link']) ? $wz['link'] : '';   // pole, którym ręczna zaliczkowa wskazuje proformę (np. order)
-            if ($link !== '' && $pf && $pf['wf_id']) $inv[$link] = array('id' => (int)$pf['wf_id']);
-            $warianty = array($inv);   // gdy wFirma odrzuci: bez serii, potem bez powiązania z proformą
-            $v = $inv; if (!empty($v['series'])) { unset($v['series']); $warianty[] = $v; }
-            if ($link !== '' && isset($v[$link])) { unset($v[$link]); $warianty[] = $v; }
+            $link = !empty($wz['link']) ? $wz['link'] : 'order';   // pole, którym ręczna zaliczkowa wskazuje proformę
+            if ($pf && $pf['wf_id']) $inv[$link] = array('id' => (int)$pf['wf_id']);
+            // kolejne próby: z proformą (dekretacja domyślna), bez serii, potem ze schematem i dekretacją jak w ręcznej zaliczkowej
+            $warianty = array($inv);
+            $v = $inv; unset($v['series']); if (!empty($inv['series'])) $warianty[] = $v;
+            if (!empty($wz['ledger_operation_schema'])) {
+                $v = $inv; $v['ledger_operation_schema'] = $wz['ledger_operation_schema'];
+                if (!empty($wz['ledger_operations']) && !empty($wz['brutto'])) $v['ledger_operations'] = fv_skaluj($wz['ledger_operations'], (float)$f['brutto'] / (float)$wz['brutto']);
+                $warianty[] = $v;
+            }
         }
+        $bl = array();
         foreach ($warianty as $i => $v) {
             try { $j = fv_call('invoices', 'add', fv_wrap('invoices', 'invoice', $v)); break; }
-            catch (Exception $e) { if ($i === count($warianty) - 1 || !preg_match('/nie znaleziono|niepoprawne/i', $e->getMessage())) throw $e; }
+            catch (Exception $e) { $bl[] = $e->getMessage(); if ($i === count($warianty) - 1 || !preg_match('/nie znaleziono|niepoprawne|dekretacj|schemat/i', $e->getMessage())) throw new Exception(count($bl) > 1 ? implode(' | ', array_unique($bl)) : $e->getMessage()); }
         }
         $d = fv_first($j, 'invoices', 'invoice');
         if (empty($d['id'])) throw new Exception('wFirma nie zwróciła numeru dokumentu.');
@@ -231,6 +237,17 @@ function fv_wyslij($id, $to = '', $temat = '', $tresc = '') {
 }
 // Typ, schemat księgowy i seria faktury zaliczkowej – z ostatniej zaliczkowej wystawionej ręcznie w wFirma.
 // wFirma bez schematu odrzuca zaliczkową („Brak zdefiniowanego schematu księgowego”), a ręczne mają go ustawionego.
+// dekretacja z ręcznej zaliczkowej: bez ID wpisów, kwoty przeliczone na nową fakturę
+function fv_bez_id($a) { $o = array(); foreach ($a as $k => $v) { if ($k === 'id') continue; $o[$k] = is_array($v) ? fv_bez_id($v) : $v; } return $o; }
+function fv_skaluj($a, $r) {
+    $o = array();
+    foreach ($a as $k => $v) {
+        if (is_array($v)) $o[$k] = fv_skaluj($v, $r);
+        elseif (is_numeric($v) && preg_match('/amount|value|kwota|price|total|netto|brutto|tax/i', (string)$k)) $o[$k] = round((float)$v * $r, 2);
+        else $o[$k] = $v;
+    }
+    return $o;
+}
 function fv_czy_zal($x) {
     if (!is_array($x)) return false;
     $t = isset($x['type']) ? (string)$x['type'] : '';
@@ -273,13 +290,15 @@ function fv_ucz_zaliczkowa($numer = '') {
     if (!empty($wzor['schema'])) $o['schema'] = $wzor['schema'];
     if (!empty($wzor['series']['id'])) $o['series'] = array('id' => (int)$wzor['series']['id']);
     if (!empty($wzor['ledger_operation_schema']['id'])) $o['ledger_operation_schema'] = array('id' => (int)$wzor['ledger_operation_schema']['id']);
+    if (!empty($wzor['ledger_operations']) && is_array($wzor['ledger_operations'])) $o['ledger_operations'] = fv_bez_id($wzor['ledger_operations']);
+    if (!empty($wzor['total'])) $o['brutto'] = (float)$wzor['total'];
     foreach (array('order', 'parent') as $kk) {   // które pole wskazuje proformę, z której zrobiono zaliczkową
         if (empty($wzor[$kk]['id'])) continue;
         try { $p = fv_first(fv_call('invoices', 'get/' . (int)$wzor[$kk]['id']), 'invoices', 'invoice'); if (!empty($p['type']) && $p['type'] === 'proforma') { $o['link'] = $kk; break; } } catch (Exception $e) {}
     }
     $refs = array();   // do diagnozy
     foreach ($wzor as $kk => $vv) if (is_array($vv) && !empty($vv['id']) && !in_array($kk, array('contractor', 'contractor_detail', 'contractor_receiver', 'company', 'company_detail', 'translation_language', 'email'), true)) $refs[] = $kk;
-    $o['refs'] = implode(',', $refs); $o['v'] = 2;
+    $o['refs'] = implode(',', $refs); $o['v'] = 3;
     setting_set('um_wf_wzor_zal', json_encode($o, JSON_UNESCAPED_UNICODE));
     return $o;
 }
