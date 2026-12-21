@@ -354,6 +354,11 @@ function um_api($a) {
         q('UPDATE um_faktury SET netto=?, brutto=?, nazwa=?, email=?, termin_dni=?, updated_at=? WHERE id=?', array(round($n, 2), round($n * 1.23, 2), $nz, $e, max(1, (int)g('termin_dni', 7)), now(), $f['id']));
         out(array('r' => um_full($f['umowa_id'])));
 
+    case 'um_fv_podepnij': // dokument wystawiony ręcznie w wFirma
+        $f = fv_row((int)g('id')); if (!$f) fail('Nie ma takiej faktury.');
+        $x = fv_podepnij($f['id'], gs('numer', 80));
+        out(array('r' => um_full($f['umowa_id']), 'x' => $x));
+
     case 'um_fv_pomin':
         $f = fv_row((int)g('id')); if (!$f || $f['status'] !== 'do_zatwierdzenia') fail('Pominąć można tylko fakturę przed zatwierdzeniem.');
         q("UPDATE um_faktury SET status='pominieta', updated_at=? WHERE id=?", array(now(), $f['id']));

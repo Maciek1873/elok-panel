@@ -279,7 +279,8 @@ function fvCard(r) {
         '<div class="kv"><span>' + (f.rodzaj === 'proforma' ? 'Termin płatności' : 'Zapłacono') + '</span><b>' + (f.rodzaj === 'proforma' ? f.termin_dni + ' dni od wystawienia' : fdd(f.zaplacona_at)) + '</b></div>' +
         '<div class="kv"><span>E-mail klienta</span><b>' + esc(f.email || '—') + '</b></div></div>';
       if (f.blad) h += '<div class="um-fv-err">' + esc(f.blad) + '</div>';
-      h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Wystaw w wFirma</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>';
+      h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Wystaw w wFirma</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>' +
+        (f.blad ? '<div class="hint" style="margin-top:8px">Wystawiłeś ją już ręcznie w wFirma? <a class="um-a" onclick="window.fvLink(' + f.id + ')">Podepnij po numerze</a> – PDF z logo ELOK i wysyłka zostaną w panelu.</div>' : '');
     } else if (st === 'pominieta') {
       h += '<div class="mut">' + zl(f.brutto) + ' brutto · nie wystawiono</div><div class="row" style="margin-top:8px"><a class="btn sm" onclick="window.fvBack(' + f.id + ')">Przywróć</a></div>';
     } else {
@@ -312,6 +313,12 @@ window.fvEdit = function (id) {
 };
 window.fvBr = function () { var n = parseFloat(String(val('fe-k')).replace(/\s/g, '').replace(',', '.')) || 0; $('fe-b').value = zl(Math.round(n * 123) / 100); };
 window.fvEditGo = function (id, btn) { busy(btn, true); api('um_fv_kwota', { id: id, nazwa: val('fe-n'), netto: val('fe-k'), termin_dni: val('fe-t') || 7, email: val('fe-e') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Zapisano'); }, function () { busy(btn, false); }); };
+window.fvLink = function (id) {
+  var f = fvFind(id);
+  window.openModal('Podepnij dokument z wFirma', '<p class="mut" style="margin:10px 0">Wystaw ' + (f.rodzaj === 'proforma' ? 'proformę' : 'fakturę zaliczkową') + ' w wFirma (np. z proformy: „Wystaw fakturę zaliczkową”), a potem wpisz tu jej numer. Panel pobierze PDF z logo ELOK i zapamięta ustawienia, żeby następna zaliczkowa szła już jednym kliknięciem.</p><label class="f">Numer z wFirma</label><input id="fl-n" placeholder="np. FZAL 1/12/2026">',
+    '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvLinkGo(' + id + ',this)">Podepnij</a>');
+};
+window.fvLinkGo = function (id, btn) { busy(btn, true); api('um_fv_podepnij', { id: id, numer: val('fl-n') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Podpięto – sprawdź PDF i wyślij do klienta'); }, function () { busy(btn, false); }); };
 window.fvSkip = function (id) { window.ask('Pominąć tę fakturę?', 'Nie powstanie w wFirma. Możesz ją później przywrócić.', 'Pomiń', function () { api('um_fv_pomin', { id: id }, function (r) { UM.cur = r.r; umRender(); }); }); };
 window.fvBack = function (id) { api('um_fv_przywroc', { id: id }, function (r) { UM.cur = r.r; umRender(); }); };
 window.fvSend = function (id, btn) {
