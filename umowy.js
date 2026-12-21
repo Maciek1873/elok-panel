@@ -278,7 +278,7 @@ function fvCard(r) {
         '<div class="kv um-fv-sum"><span>Do zapłaty</span><b class="num">' + zl(f.brutto) + '</b></div>' +
         '<div class="kv"><span>' + (f.rodzaj === 'proforma' ? 'Termin płatności' : 'Zapłacono') + '</span><b>' + (f.rodzaj === 'proforma' ? f.termin_dni + ' dni od wystawienia' : fdd(f.zaplacona_at)) + '</b></div>' +
         '<div class="kv"><span>E-mail klienta</span><b>' + esc(f.email || '—') + '</b></div></div>';
-      var wzb = f.rodzaj === 'zaliczkowa' && f.blad && (f.blad.indexOf('ZAL_WZOR') === 0 || f.blad.indexOf('podpatrz') >= 0);
+      var wzb = f.rodzaj === 'zaliczkowa' && !!f.blad;
       if (f.blad) h += '<div class="um-fv-err">' + esc(wzb ? f.blad.replace('ZAL_WZOR: ', '') : f.blad) + '</div>';
       if (wzb) h += '<div class="row" style="margin-top:10px"><a class="btn dark" onclick="window.fvWzor(' + f.id + ')">Wskaż ręczną zaliczkową</a></div>';
       h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Wystaw w wFirma</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>' +

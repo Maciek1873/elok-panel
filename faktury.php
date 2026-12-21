@@ -53,7 +53,7 @@ function fv_call($module, $action, $body = null, $raw = false) {
         error_log('ELOK wFirma ' . $module . '/' . $action . ' → ' . $st . ' ' . mb_substr((string)$txt, 0, 1500));
         $nice = array('AUTH' => 'złe klucze API', 'ACCESS DENIED' => 'brak uprawnień (sprawdź klucze)', 'COMPANY ID REQUIRED' => 'konto ma kilka firm – wpisz ID firmy w ustawieniach',
             'NOT FOUND' => 'nie znaleziono', 'ACTION NOT FOUND' => 'ta funkcja nie jest dostępna w API', 'TOTAL REQUESTS LIMIT EXCEEDED' => 'przekroczony limit API');
-        throw new Exception('wFirma: ' . (isset($nice[$st]) ? $nice[$st] : $st) . ($msgs ? ' – ' . implode('; ', array_unique($msgs)) : ''));
+        throw new Exception('wFirma: ' . (isset($nice[$st]) ? $nice[$st] : $st) . ($msgs ? ' – ' . implode('; ', array_unique($msgs)) : '') . ' [' . $module . '/' . preg_replace('/\/\d+$/', '', $action) . ']');
     }
     return $j;
 }
@@ -154,17 +154,24 @@ function fv_wystaw($id, $wyslij = true) {
         if ($f['rodzaj'] === 'zaliczkowa' && setting('um_wf_wzor_zal') === '') fv_ucz_zaliczkowa();   // pierwsza zaliczkowa: ustawienia z ręcznej zaliczkowej w wFirma
         if ($f['rodzaj'] === 'zaliczkowa') {
             $wz = json_decode((string)setting('um_wf_wzor_zal'), true);
-            if (is_array($wz)) foreach ($wz as $kk => $vv) if ($kk !== 'numer' && $vv !== '' && $vv !== null) $inv[$kk] = $vv;
+            if (is_array($wz)) foreach (array('type', 'schema', 'series') as $kk) if (!empty($wz[$kk])) $inv[$kk] = $wz[$kk];
         }
-        $j = fv_call('invoices', 'add', fv_wrap('invoices', 'invoice', $inv));
+        try { $j = fv_call('invoices', 'add', fv_wrap('invoices', 'invoice', $inv)); }
+        catch (Exception $e) {   // seria z wzoru nie pasuje (np. inny rok) → druga próba bez serii, wFirma weźmie domyślną
+            if ($f['rodzaj'] !== 'zaliczkowa' || empty($inv['series']) || stripos($e->getMessage(), 'nie znaleziono') === false) throw $e;
+            unset($inv['series']);
+            $j = fv_call('invoices', 'add', fv_wrap('invoices', 'invoice', $inv));
+        }
         $d = fv_first($j, 'invoices', 'invoice');
         if (empty($d['id'])) throw new Exception('wFirma nie zwróciła numeru dokumentu.');
         $numer = (string)(isset($d['fullnumber']) && $d['fullnumber'] !== '' ? $d['fullnumber'] : (isset($d['number']) ? $d['number'] : ''));
         q("UPDATE um_faktury SET status='wystawiona', wf_id=?, numer=?, blad='', wystawiona_at=?, updated_at=? WHERE id=?", array((int)$d['id'], $numer, now(), now(), $f['id']));
         um_log($u['id'], 'fv_wystawiona', ($f['rodzaj'] === 'proforma' ? 'Proforma ' : 'Faktura zaliczkowa ') . $numer . ' wystawiona w wFirma');
     } catch (Exception $e) {
-        q("UPDATE um_faktury SET status='do_zatwierdzenia', blad=?, updated_at=? WHERE id=?", array(mb_substr($e->getMessage(), 0, 500), now(), $f['id']));
-        throw $e;
+        $m = $e->getMessage();
+        if ($f['rodzaj'] === 'zaliczkowa') { $wz = json_decode((string)setting('um_wf_wzor_zal'), true); if (!empty($wz['numer'])) $m .= ' (wzór: ' . $wz['numer'] . ', typ ' . (isset($wz['type']) ? $wz['type'] : '?') . ')'; }
+        q("UPDATE um_faktury SET status='do_zatwierdzenia', blad=?, updated_at=? WHERE id=?", array(mb_substr($m, 0, 500), now(), $f['id']));
+        throw new Exception($m);
     }
     try { fv_pdf_zapisz($f['id']); } catch (Exception $e) { q('UPDATE um_faktury SET blad=? WHERE id=?', array(mb_substr('PDF: ' . $e->getMessage(), 0, 500), $f['id'])); }
     if ($wyslij) fv_wyslij($f['id']);
@@ -255,12 +262,11 @@ function fv_ucz_zaliczkowa($numer = '') {
         }
     }
     if (!$wzor) throw new Exception('ZAL_WZOR: Nie znalazłem sam ręcznej faktury zaliczkowej w wFirma (typy na koncie: ' . implode(', ', array_keys($typy)) . '). Kliknij „Wskaż ręczną zaliczkową” i wpisz numer jednej z nich.');
-    if (!empty($wzor['id'])) { $full = fv_first(fv_call('invoices', 'get/' . (int)$wzor['id']), 'invoices', 'invoice'); if ($full) $wzor = $full; }
+    if (!empty($wzor['id'])) { try { $full = fv_first(fv_call('invoices', 'get/' . (int)$wzor['id']), 'invoices', 'invoice'); if ($full) $wzor = $full; } catch (Exception $e) {} }
     if (empty($wzor['type']) || $wzor['type'] === 'proforma') throw new Exception('Dokument ' . (isset($wzor['fullnumber']) ? $wzor['fullnumber'] : $numer) . ' to nie faktura zaliczkowa.');
     $o = array('type' => (string)$wzor['type'], 'numer' => isset($wzor['fullnumber']) ? $wzor['fullnumber'] : '');
     if (!empty($wzor['schema'])) $o['schema'] = $wzor['schema'];
     if (!empty($wzor['series']['id'])) $o['series'] = array('id' => (int)$wzor['series']['id']);
-    foreach ($wzor as $kk => $vv) if (preg_match('/advance|zalicz/i', (string)$kk) && $vv !== '' && $vv !== null && !is_array($vv)) $o[$kk] = $vv;
     setting_set('um_wf_wzor_zal', json_encode($o, JSON_UNESCAPED_UNICODE));
     return $o;
 }
