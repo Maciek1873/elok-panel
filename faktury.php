@@ -149,6 +149,7 @@ function fv_wystaw($id, $wyslij = true) {
             $inv['paymentdate'] = $f['zaplacona_at'] ? substr($f['zaplacona_at'], 0, 10) : $dzis;
             $inv['alreadypaid_initial'] = (float)$f['brutto'];
         }
+        if ($f['rodzaj'] === 'zaliczkowa' && setting('um_wf_schema_zal') !== '') $inv['schema'] = setting('um_wf_schema_zal');   // schemat podpatrzony z zaliczkowej wystawionej ręcznie w wFirma
         if ((int)setting('um_wf_konto')) $inv['company_account'] = array('id' => (int)setting('um_wf_konto'));
         $j = fv_call('invoices', 'add', fv_wrap('invoices', 'invoice', $inv));
         $d = fv_first($j, 'invoices', 'invoice');
@@ -210,6 +211,24 @@ function fv_wyslij($id, $to = '', $temat = '', $tresc = '') {
         throw new Exception('Serwer nie przyjął maila. Dokument jest w wFirma, spróbuj wysłać jeszcze raz.');
     q("UPDATE um_faktury SET status='wyslana', email=?, wyslana_at=?, blad='', updated_at=? WHERE id=?", array($to, now(), now(), $f['id']));
     um_log($f['umowa_id'], 'fv_wyslana', $f['numer'] . ' wysłana na ' . $to);
+}
+// dokument wystawiony ręcznie w wFirma → podpinamy go po numerze (PDF z logo ELOK, wysyłka z panelu)
+// przy okazji zapamiętujemy typ i schemat księgowy zaliczkowej, żeby następne szły już same
+function fv_podepnij($id, $numer) {
+    $f = fv_row($id);
+    if (!$f || !in_array($f['status'], array('do_zatwierdzenia'), true)) throw new Exception('Podpiąć można tylko dokument, który czeka na wystawienie.');
+    $numer = trim($numer); if ($numer === '') throw new Exception('Wpisz numer dokumentu z wFirma.');
+    $d = fv_find('invoices', 'invoice', 'fullnumber', $numer);
+    if (empty($d['id'])) throw new Exception('Nie znalazłem w wFirma dokumentu ' . $numer . '. Wpisz numer dokładnie tak, jak jest w wFirma.');
+    $d = fv_first(fv_call('invoices', 'get/' . (int)$d['id']), 'invoices', 'invoice') ?: $d;
+    if ($f['rodzaj'] === 'zaliczkowa') {
+        if (!empty($d['type']) && $d['type'] !== 'proforma') setting_set('um_wf_typ_zal', (string)$d['type']);
+        if (!empty($d['schema']) && is_string($d['schema'])) setting_set('um_wf_schema_zal', (string)$d['schema']);
+    }
+    q("UPDATE um_faktury SET status='wystawiona', wf_id=?, numer=?, blad='', wystawiona_at=?, updated_at=? WHERE id=?", array((int)$d['id'], (string)(!empty($d['fullnumber']) ? $d['fullnumber'] : $numer), now(), now(), $f['id']));
+    um_log($f['umowa_id'], 'fv_wystawiona', $numer . ' wystawiona ręcznie w wFirma i podpięta w panelu');
+    try { fv_pdf_zapisz($f['id']); } catch (Exception $e) { q('UPDATE um_faktury SET blad=? WHERE id=?', array(mb_substr('PDF: ' . $e->getMessage(), 0, 500), $f['id'])); }
+    return array('typ' => isset($d['type']) ? $d['type'] : '', 'schema' => isset($d['schema']) && is_string($d['schema']) ? $d['schema'] : '');
 }
 // zaliczka wpłynęła → faktura zaliczkowa czeka na zatwierdzenie
 function fv_wplata($id, $data = '') {
