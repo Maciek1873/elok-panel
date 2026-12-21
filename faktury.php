@@ -151,27 +151,21 @@ function fv_wystaw($id, $wyslij = true) {
         }
         if ($f['rodzaj'] === 'zaliczkowa' && setting('um_wf_schema_zal') !== '') $inv['schema'] = setting('um_wf_schema_zal');   // schemat podpatrzony z zaliczkowej wystawionej ręcznie w wFirma
         if ((int)setting('um_wf_konto')) $inv['company_account'] = array('id' => (int)setting('um_wf_konto'));
-        if ($f['rodzaj'] === 'zaliczkowa' && strpos((string)setting('um_wf_wzor_zal'), '"refs"') === false) { $st = json_decode((string)setting('um_wf_wzor_zal'), true); fv_ucz_zaliczkowa(!empty($st['numer']) ? $st['numer'] : ''); }   // pierwsza zaliczkowa: ustawienia z ręcznej zaliczkowej w wFirma
-        if ($f['rodzaj'] === 'zaliczkowa') {
-            $wz = json_decode((string)setting('um_wf_wzor_zal'), true);
-            if (is_array($wz)) foreach (array('type', 'schema', 'series') as $kk) if (!empty($wz[$kk])) $inv[$kk] = $wz[$kk];
-        }
+        if ($f['rodzaj'] === 'zaliczkowa' && strpos((string)setting('um_wf_wzor_zal'), '"v":2') === false) { $st = json_decode((string)setting('um_wf_wzor_zal'), true); fv_ucz_zaliczkowa(!empty($st['numer']) ? $st['numer'] : ''); }   // ustawienia z ręcznej zaliczkowej w wFirma
         $warianty = array($inv);
-        if ($f['rodzaj'] === 'zaliczkowa') {   // „Nie znaleziono obiektu” → kolejne próby: z powiązaniem do proformy, bez serii, bez schematu
-            $pf = $f['proforma_id'] ? fv_row($f['proforma_id']) : null; $v = $inv;
-            if ($pf && $pf['wf_id']) {
-                $wz = json_decode((string)setting('um_wf_wzor_zal'), true);
-                $klucze = array_diff(array_filter(explode(',', isset($wz['refs']) ? $wz['refs'] : '')), array('series', 'company_account', 'company_accounts', 'payment_cashboxes', 'warehouse', 'tags'));
-                if (!$klucze) $klucze = array('parent');
-                foreach ($klucze as $kl) $v[$kl] = array('id' => (int)$pf['wf_id']);
-                $warianty[] = $v;
-            }
-            if (!empty($v['series'])) { unset($v['series']); $warianty[] = $v; }
-            if (!empty($v['schema'])) { unset($v['schema']); $warianty[] = $v; }
+        if ($f['rodzaj'] === 'zaliczkowa') {
+            $wz = json_decode((string)setting('um_wf_wzor_zal'), true); if (!is_array($wz)) $wz = array();
+            foreach (array('type', 'schema', 'series', 'ledger_operation_schema') as $kk) if (!empty($wz[$kk])) $inv[$kk] = $wz[$kk];
+            $pf = $f['proforma_id'] ? fv_row($f['proforma_id']) : null;
+            $link = !empty($wz['link']) ? $wz['link'] : '';   // pole, którym ręczna zaliczkowa wskazuje proformę (np. order)
+            if ($link !== '' && $pf && $pf['wf_id']) $inv[$link] = array('id' => (int)$pf['wf_id']);
+            $warianty = array($inv);   // gdy wFirma odrzuci: bez serii, potem bez powiązania z proformą
+            $v = $inv; if (!empty($v['series'])) { unset($v['series']); $warianty[] = $v; }
+            if ($link !== '' && isset($v[$link])) { unset($v[$link]); $warianty[] = $v; }
         }
         foreach ($warianty as $i => $v) {
             try { $j = fv_call('invoices', 'add', fv_wrap('invoices', 'invoice', $v)); break; }
-            catch (Exception $e) { if ($i === count($warianty) - 1 || stripos($e->getMessage(), 'nie znaleziono') === false) throw $e; }
+            catch (Exception $e) { if ($i === count($warianty) - 1 || !preg_match('/nie znaleziono|niepoprawne/i', $e->getMessage())) throw $e; }
         }
         $d = fv_first($j, 'invoices', 'invoice');
         if (empty($d['id'])) throw new Exception('wFirma nie zwróciła numeru dokumentu.');
@@ -180,7 +174,7 @@ function fv_wystaw($id, $wyslij = true) {
         um_log($u['id'], 'fv_wystawiona', ($f['rodzaj'] === 'proforma' ? 'Proforma ' : 'Faktura zaliczkowa ') . $numer . ' wystawiona w wFirma');
     } catch (Exception $e) {
         $m = $e->getMessage();
-        if ($f['rodzaj'] === 'zaliczkowa') { $wz = json_decode((string)setting('um_wf_wzor_zal'), true); if (!empty($wz['numer'])) $m .= ' (wzór: ' . $wz['numer'] . ', typ ' . (isset($wz['type']) ? $wz['type'] : '?') . (isset($wz['refs']) ? ', powiązania: ' . ($wz['refs'] !== '' ? $wz['refs'] : 'brak') : '') . ')'; }
+        if ($f['rodzaj'] === 'zaliczkowa') { $wz = json_decode((string)setting('um_wf_wzor_zal'), true); if (!empty($wz['numer'])) $m .= ' (wzór: ' . $wz['numer'] . ', typ ' . (isset($wz['type']) ? $wz['type'] : '?') . (isset($wz['refs']) ? ', powiązania: ' . ($wz['refs'] !== '' ? $wz['refs'] : 'brak') : '') . (!empty($wz['link']) ? ', proforma przez ' . $wz['link'] : '') . (!empty($wz['ledger_operation_schema']['id']) ? ', schemat ' . $wz['ledger_operation_schema']['id'] : '') . ')'; }
         q("UPDATE um_faktury SET status='do_zatwierdzenia', blad=?, updated_at=? WHERE id=?", array(mb_substr($m, 0, 500), now(), $f['id']));
         throw new Exception($m);
     }
@@ -278,9 +272,14 @@ function fv_ucz_zaliczkowa($numer = '') {
     $o = array('type' => (string)$wzor['type'], 'numer' => isset($wzor['fullnumber']) ? $wzor['fullnumber'] : '');
     if (!empty($wzor['schema'])) $o['schema'] = $wzor['schema'];
     if (!empty($wzor['series']['id'])) $o['series'] = array('id' => (int)$wzor['series']['id']);
-    $refs = array();   // do diagnozy: powiązania ręcznej zaliczkowej (np. parent = proforma)
-    foreach ($wzor as $kk => $vv) if (is_array($vv) && !empty($vv['id']) && !in_array($kk, array('contractor', 'contractor_detail', 'contractor_receiver', 'company', 'translation_language'), true)) $refs[] = $kk;
-    $o['refs'] = implode(',', $refs);
+    if (!empty($wzor['ledger_operation_schema']['id'])) $o['ledger_operation_schema'] = array('id' => (int)$wzor['ledger_operation_schema']['id']);
+    foreach (array('order', 'parent') as $kk) {   // które pole wskazuje proformę, z której zrobiono zaliczkową
+        if (empty($wzor[$kk]['id'])) continue;
+        try { $p = fv_first(fv_call('invoices', 'get/' . (int)$wzor[$kk]['id']), 'invoices', 'invoice'); if (!empty($p['type']) && $p['type'] === 'proforma') { $o['link'] = $kk; break; } } catch (Exception $e) {}
+    }
+    $refs = array();   // do diagnozy
+    foreach ($wzor as $kk => $vv) if (is_array($vv) && !empty($vv['id']) && !in_array($kk, array('contractor', 'contractor_detail', 'contractor_receiver', 'company', 'company_detail', 'translation_language', 'email'), true)) $refs[] = $kk;
+    $o['refs'] = implode(',', $refs); $o['v'] = 2;
     setting_set('um_wf_wzor_zal', json_encode($o, JSON_UNESCAPED_UNICODE));
     return $o;
 }
