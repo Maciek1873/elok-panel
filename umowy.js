@@ -278,7 +278,9 @@ function fvCard(r) {
         '<div class="kv um-fv-sum"><span>Do zapłaty</span><b class="num">' + zl(f.brutto) + '</b></div>' +
         '<div class="kv"><span>' + (f.rodzaj === 'proforma' ? 'Termin płatności' : 'Zapłacono') + '</span><b>' + (f.rodzaj === 'proforma' ? f.termin_dni + ' dni od wystawienia' : fdd(f.zaplacona_at)) + '</b></div>' +
         '<div class="kv"><span>E-mail klienta</span><b>' + esc(f.email || '—') + '</b></div></div>';
-      if (f.blad) h += '<div class="um-fv-err">' + esc(f.blad) + '</div>';
+      var wzb = f.rodzaj === 'zaliczkowa' && f.blad && (f.blad.indexOf('ZAL_WZOR') === 0 || f.blad.indexOf('podpatrz') >= 0);
+      if (f.blad) h += '<div class="um-fv-err">' + esc(wzb ? f.blad.replace('ZAL_WZOR: ', '') : f.blad) + '</div>';
+      if (wzb) h += '<div class="row" style="margin-top:10px"><a class="btn dark" onclick="window.fvWzor(' + f.id + ')">Wskaż ręczną zaliczkową</a></div>';
       h += '<div class="row" style="gap:8px;margin-top:10px"><a class="btn gold" onclick="window.fvOk(' + f.id + ',this)">' + ico(I.check) + ' Wystaw w wFirma</a><a class="btn" onclick="window.fvEdit(' + f.id + ')">' + ico(I.edit) + ' Popraw</a><a class="btn" onclick="window.fvSkip(' + f.id + ')">Pomiń</a></div>' +
         (f.blad ? '<div class="hint" style="margin-top:8px">Wystawiłeś ją już ręcznie w wFirma? <a class="um-a" onclick="window.fvLink(' + f.id + ')">Podepnij po numerze</a> – PDF z logo ELOK i wysyłka zostaną w panelu.</div>' : '');
     } else if (st === 'pominieta') {
@@ -319,6 +321,11 @@ window.fvLink = function (id) {
     '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvLinkGo(' + id + ',this)">Podepnij</a>');
 };
 window.fvLinkGo = function (id, btn) { busy(btn, true); api('um_fv_podepnij', { id: id, numer: val('fl-n') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Podpięto – sprawdź PDF i wyślij do klienta'); }, function () { busy(btn, false); }); };
+window.fvWzor = function (id) {
+  window.openModal('Wzór faktury zaliczkowej', '<p class="mut" style="margin:10px 0">Wpisz numer jednej zaliczkowej, którą kiedyś wystawiłeś ręcznie w wFirma (z listy Przychody). Panel weźmie z niej ustawienia i od razu wystawi tę fakturę. Do klienta nic nie pójdzie.</p><label class="f">Numer ręcznej zaliczkowej</label><input id="fw-n" placeholder="np. FZ 1/2026">',
+    '<a class="btn" onclick="window.closeModal()">Anuluj</a><a class="btn dark" onclick="window.fvWzorGo(' + id + ',this)">Wystaw w wFirma</a>');
+};
+window.fvWzorGo = function (id, btn) { busy(btn, true); api('um_fv_wzor', { id: id, numer: val('fw-n') }, function (r) { window.closeModal(); UM.cur = r.r; umRender(); toast('Faktura ' + r.f.numer + ' wystawiona w wFirma'); }, function () { busy(btn, false); }); };
 window.fvSkip = function (id) { window.ask('Pominąć tę fakturę?', 'Nie powstanie w wFirma. Możesz ją później przywrócić.', 'Pomiń', function () { api('um_fv_pomin', { id: id }, function (r) { UM.cur = r.r; umRender(); }); }); };
 window.fvBack = function (id) { api('um_fv_przywroc', { id: id }, function (r) { UM.cur = r.r; umRender(); }); };
 window.fvSend = function (id, btn) {

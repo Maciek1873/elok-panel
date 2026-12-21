@@ -154,7 +154,7 @@ function fv_wystaw($id, $wyslij = true) {
         if ($f['rodzaj'] === 'zaliczkowa' && setting('um_wf_wzor_zal') === '') fv_ucz_zaliczkowa();   // pierwsza zaliczkowa: ustawienia z ręcznej zaliczkowej w wFirma
         if ($f['rodzaj'] === 'zaliczkowa') {
             $wz = json_decode((string)setting('um_wf_wzor_zal'), true);
-            if (is_array($wz)) { if (!empty($wz['type'])) $inv['type'] = $wz['type']; foreach (array('schema', 'series') as $kk) if (!empty($wz[$kk])) $inv[$kk] = $wz[$kk]; }
+            if (is_array($wz)) foreach ($wz as $kk => $vv) if ($kk !== 'numer' && $vv !== '' && $vv !== null) $inv[$kk] = $vv;
         }
         $j = fv_call('invoices', 'add', fv_wrap('invoices', 'invoice', $inv));
         $d = fv_first($j, 'invoices', 'invoice');
@@ -219,25 +219,48 @@ function fv_wyslij($id, $to = '', $temat = '', $tresc = '') {
 }
 // Typ, schemat księgowy i seria faktury zaliczkowej – z ostatniej zaliczkowej wystawionej ręcznie w wFirma.
 // wFirma bez schematu odrzuca zaliczkową („Brak zdefiniowanego schematu księgowego”), a ręczne mają go ustawionego.
-function fv_ucz_zaliczkowa() {
-    $typy = array(); $wzor = null;
-    for ($page = 1; $page <= 3 && !$wzor; $page++) {
-        try { $j = fv_call('invoices', 'find', array('invoices' => array('parameters' => array('order' => array('desc' => 'date'), 'limit' => 100, 'page' => $page)))); }
-        catch (Exception $e) { $j = fv_call('invoices', 'find', array('invoices' => array('parameters' => array('limit' => 100, 'page' => $page)))); }
+function fv_czy_zal($x) {
+    if (!is_array($x)) return false;
+    $t = isset($x['type']) ? (string)$x['type'] : '';
+    if ($t === 'proforma' || strpos($t, 'receipt') !== false || $t === 'correction') return false;
+    if (stripos($t, 'advance') !== false) return true;
+    $nr = isset($x['fullnumber']) ? (string)$x['fullnumber'] : '';
+    if (preg_match('/^(FZ|FZAL|ZAL|FA\s*ZAL)/i', $nr) || stripos($nr, 'ZAL') !== false) return true;
+    $ser = isset($x['series']['name']) ? (string)$x['series']['name'] : '';
+    return stripos($ser, 'zalicz') !== false;
+}
+// pierwsza zaliczkowa z panelu: bierzemy typ, schemat księgowy i serię z zaliczkowej wystawionej ręcznie w wFirma
+// $numer – numer konkretnej ręcznej zaliczkowej (gdy sami jej nie znajdziemy)
+function fv_ucz_zaliczkowa($numer = '') {
+    $typy = array(); $wzor = null; $numer = trim((string)$numer);
+    if ($numer !== '') {
+        $wzor = fv_find('invoices', 'invoice', 'fullnumber', $numer);
+        if (empty($wzor['id'])) throw new Exception('Nie znalazłem w wFirma dokumentu ' . $numer . '. Wpisz numer dokładnie tak, jak jest w wFirma.');
+    }
+    if (!$wzor) foreach (array('FZ%', 'ZAL%', '%ZAL%', '%zal%') as $wz) {   // szukanie po numerze
+        try { $j = fv_call('invoices', 'find', array('invoices' => array('parameters' => array('conditions' => array('0' => array('condition' => array('field' => 'fullnumber', 'operator' => 'like', 'value' => $wz))), 'limit' => 20)))); }
+        catch (Exception $e) { continue; }
+        foreach ((isset($j['invoices']) ? (array)$j['invoices'] : array()) as $v) { $x = is_array($v) && isset($v['invoice']) ? $v['invoice'] : null; if (fv_czy_zal($x)) { $wzor = $x; break 2; } }
+    }
+    for ($page = 1; $page <= 15 && !$wzor; $page++) {   // przegląd dokumentów (bez paragonów)
+        $par = array('conditions' => array('0' => array('condition' => array('field' => 'type', 'operator' => 'ne', 'value' => 'receipt_fiscal_normal'))), 'order' => array('desc' => 'date'), 'limit' => 100, 'page' => $page);
+        try { $j = fv_call('invoices', 'find', array('invoices' => array('parameters' => $par))); }
+        catch (Exception $e) { unset($par['conditions']); $j = fv_call('invoices', 'find', array('invoices' => array('parameters' => $par))); }
         $rows = isset($j['invoices']) ? (array)$j['invoices'] : array();
         if (!$rows) break;
         foreach ($rows as $v) {
             $x = is_array($v) && isset($v['invoice']) ? $v['invoice'] : null; if (!$x) continue;
-            $t = isset($x['type']) ? (string)$x['type'] : ''; $typy[$t] = 1;
-            $nr = isset($x['fullnumber']) ? (string)$x['fullnumber'] : '';
-            if (stripos($t, 'advance') !== false || preg_match('/^(FZ|FZAL|ZAL)/i', $nr)) { $wzor = $x; break; }
+            $typy[isset($x['type']) ? (string)$x['type'] : ''] = 1;
+            if (fv_czy_zal($x)) { $wzor = $x; break; }
         }
     }
-    if (!$wzor) throw new Exception('Nie znalazłem w wFirma żadnej faktury zaliczkowej do podpatrzenia (typy dokumentów na koncie: ' . implode(', ', array_keys($typy)) . '). Wyślij ten komunikat Claude.');
+    if (!$wzor) throw new Exception('ZAL_WZOR: Nie znalazłem sam ręcznej faktury zaliczkowej w wFirma (typy na koncie: ' . implode(', ', array_keys($typy)) . '). Kliknij „Wskaż ręczną zaliczkową” i wpisz numer jednej z nich.');
     if (!empty($wzor['id'])) { $full = fv_first(fv_call('invoices', 'get/' . (int)$wzor['id']), 'invoices', 'invoice'); if ($full) $wzor = $full; }
+    if (empty($wzor['type']) || $wzor['type'] === 'proforma') throw new Exception('Dokument ' . (isset($wzor['fullnumber']) ? $wzor['fullnumber'] : $numer) . ' to nie faktura zaliczkowa.');
     $o = array('type' => (string)$wzor['type'], 'numer' => isset($wzor['fullnumber']) ? $wzor['fullnumber'] : '');
     if (!empty($wzor['schema'])) $o['schema'] = $wzor['schema'];
     if (!empty($wzor['series']['id'])) $o['series'] = array('id' => (int)$wzor['series']['id']);
+    foreach ($wzor as $kk => $vv) if (preg_match('/advance|zalicz/i', (string)$kk) && $vv !== '' && $vv !== null && !is_array($vv)) $o[$kk] = $vv;
     setting_set('um_wf_wzor_zal', json_encode($o, JSON_UNESCAPED_UNICODE));
     return $o;
 }
